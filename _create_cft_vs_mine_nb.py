@@ -576,54 +576,103 @@ print(OUT_FILE)
 md(
     """## 9. Примеры для коллег из ЦФТ
 
-По 5 клиентов в каждую сторону: есть в Альфе, но нет во всём файле ЦФТ (ни по ИНН, ни по наименованию); есть в ЦФТ («Работает»), но нет в моей выгрузке. Другие примеры — поменять `seed`.
+Файл для коллег, два листа:
+- «Есть в ЦФТ, нет в Альфе» — договоры ЦФТ в статусе «Работает», клиента которых нет в моей выгрузке; по `N_PER_REASON` примеров на каждую причину;
+- «Есть в Альфе, нет в ЦФТ» — клиенты с действующим по сроку договором в Альфе, которых нет во всём файле ЦФТ (ни по ИНН, ни по наименованию); `N_MY` примеров из разных филиалов.
+
+Другие примеры — поменять `SEED`.
 """
 )
 
 code(
-    r"""N = 5
+    r"""N_PER_REASON, N_MY, SEED = 2, 8, 1
 
-def pick(df, by, n=N, seed=1):
-    df = df.sample(frac=1, random_state=seed)
-    first = df.drop_duplicates(by)
-    return pd.concat([first, df.drop(first.index)]).head(n)
+def ru(s):
+    return pd.to_datetime(s, errors='coerce').dt.strftime('%d.%m.%Y').fillna('')
+
+def as_text(s):
+    return s.astype('string').fillna('')
 
 lake_one = (lake.sort_values(['agr_deleted', 'd_valid_to'], ascending=[True, False])
             .drop_duplicates('agr_key').set_index('agr_key'))
 all_inns = set(cft_all['agr_key'].map(inn_by_key).map(norm_inn).dropna())
 all_names = set(cft_all['Клиент (ЦФТ)'].map(norm_name).dropna())
 
+# Есть в ЦФТ, нет в Альфе
+c = only_cft[only_cft['Клиент у меня'].isna() & only_cft['Статус (ЦФТ)'].eq('Работает')].copy()
+
+def alpha_state(r):
+    p, end = r['Причина'], r['Дата окончания (Альфа)']
+    end = pd.to_datetime(end).strftime('%d.%m.%Y') if pd.notna(end) else ''
+    if p.startswith('В Альфе срок закончился'):
+        return ('Срок договора закончился %s' % end,
+                'Действует ли договор на %s, был ли продлён; почему не заполнена дата окончания' % as_of_ru)
+    if p.startswith('Номера нет в Альфе'):
+        return ('Договора с таким номером нет',
+                'Заведён ли договор в Альфе под другим номером')
+    if p.startswith('В Альфе остальное в порядке'):
+        return ('Договор действует, но нет привязанных терминалов',
+                'Есть ли по договору терминалы и операции')
+    if p.startswith('В Альфе класс договора не SA'):
+        return ('Договор заведён не как торговый эквайринг (класс не SA)%s' % (', срок до ' + end if end else ''),
+                'Это действительно договор торгового эквайринга?')
+    return p.replace('В Альфе ', '').capitalize(), 'Статус договора на %s' % as_of_ru
+
+c[['Что в Альфе', 'Просьба проверить']] = c.apply(alpha_state, axis=1, result_type='expand')
+c = c.sample(frac=1, random_state=SEED).drop_duplicates('client')
+c = c.groupby('Причина', group_keys=False, sort=False).head(N_PER_REASON).sort_values('Причина')
+ex_cft = pd.DataFrame({
+    'Номер договора (ЦФТ)': as_text(c['Номер договора (ЦФТ)']),
+    'ID договора (ЦФТ)': as_text(c['ID (ЦФТ)']),
+    'Клиент': as_text(c['Клиент (ЦФТ)']),
+    'ИНН': as_text(c['inn']),
+    'Код филиала': as_text(c['Код филиала']),
+    'Статус (ЦФТ)': as_text(c['Статус (ЦФТ)']),
+    'Дата начала (ЦФТ)': ru(c['Дата начала (ЦФТ)']),
+    'Дата окончания (ЦФТ)': ru(c['Дата окончания (ЦФТ)']),
+    'Что в Альфе': c['Что в Альфе'],
+    'Просьба проверить': c['Просьба проверить'],
+}).reset_index(drop=True)
+
+# Есть в Альфе, нет в ЦФТ
 m = only_my[only_my['Клиент в ЦФТ'].isna()].copy()
 m = m[~m['inn'].isin(all_inns) & ~m['name_n'].isin(all_names)]
-m['Наименование (Альфа)'] = m['agr_key'].map(name_by_key)
-m['Начало (Альфа)'] = m['agr_key'].map(lake_one['d_valid_from']).dt.date
-m['Окончание (Альфа)'] = m['agr_key'].map(lake_one['d_valid_to']).dt.date
-ex_my = pick(m.drop_duplicates('client'), 'РФ')[
-    ['Номер договора (мой)', 'Наименование (Альфа)', 'ИНН (мой)', 'ЦФТ ID', 'РФ',
-     'Начало (Альфа)', 'Окончание (Альфа)']].reset_index(drop=True)
+m['start'] = m['agr_key'].map(lake_one['d_valid_from'])
+m['end'] = m['agr_key'].map(lake_one['d_valid_to'])
+m_ok = m[(m['start'].isna() | (m['start'] <= as_of)) & (m['end'].isna() | (m['end'] >= as_of))]
+mm = m_ok.drop_duplicates('client').sample(frac=1, random_state=SEED)
+mm = pd.concat([mm.drop_duplicates('РФ'), mm]).drop_duplicates('agr_key').head(N_MY)
+ex_my = pd.DataFrame({
+    'Номер договора (Альфа)': as_text(mm['Номер договора (мой)']),
+    'Клиент': as_text(mm['agr_key'].map(name_by_key)),
+    'ИНН': as_text(mm['ИНН (мой)']),
+    'ID клиента в ЦФТ': as_text(mm['ЦФТ ID']),
+    'Филиал': as_text(mm['РФ']),
+    'Дата начала (Альфа)': ru(mm['start']),
+    'Дата окончания (Альфа)': ru(mm['end']),
+    'Просьба проверить': 'Есть ли у клиента договор эквайринга в ЦФТ, номер и статус; почему его нет в выгрузке',
+}).reset_index(drop=True)
 
-c = only_cft[only_cft['Клиент у меня'].isna()].copy()
-c['Начало (ЦФТ)'] = c['Дата начала (ЦФТ)'].dt.date
-c['Окончание (ЦФТ)'] = c['Дата окончания (ЦФТ)'].dt.date
-c['Окончание (Альфа)'] = pd.to_datetime(c['Дата окончания (Альфа)']).dt.date
-ex_cft = pick(c[c['Статус (ЦФТ)'].eq('Работает')].drop_duplicates('client'), 'Причина')[
-    ['Номер договора (ЦФТ)', 'Клиент (ЦФТ)', 'inn', 'ID (ЦФТ)', 'Код филиала', 'Статус (ЦФТ)',
-     'Начало (ЦФТ)', 'Окончание (ЦФТ)', 'Окончание (Альфа)', 'Причина']
-].rename(columns={'inn': 'ИНН (Альфа)'}).reset_index(drop=True)
-
-print('Клиентов в Альфе, которых нет во всём файле ЦФТ (ни по ИНН, ни по наименованию): %s' % m['client'].nunique())
-display(ex_my)
-print('Клиентов ЦФТ (действуют на %s), которых нет в моей выгрузке: %s, из них со статусом «Работает»: %s'
-      % (as_of_ru, c['client'].nunique(), c[c['Статус (ЦФТ)'].eq('Работает')]['client'].nunique()))
-display(c['Причина'].value_counts().rename_axis('Почему нет у меня').reset_index(name='Договоров'))
+summary = pd.DataFrame([
+    ('Есть в ЦФТ («Работает»), клиента нет в Альфе: клиентов', only_cft[only_cft['Клиент у меня'].isna()
+        & only_cft['Статус (ЦФТ)'].eq('Работает')]['client'].nunique()),
+    ('Есть в Альфе, клиента нет во всём файле ЦФТ: клиентов', m['client'].nunique()),
+    ('  из них договор в Альфе действует по сроку', m_ok['client'].nunique()),
+    ('  из них с ID клиента в ЦФТ', m_ok[m_ok['ЦФТ ID'].notna()]['client'].nunique()),
+], columns=['Показатель', 'Значение'])
+display(summary)
+display(only_cft[only_cft['Клиент у меня'].isna() & only_cft['Статус (ЦФТ)'].eq('Работает')]['Причина']
+        .value_counts().rename_axis('Есть в ЦФТ («Работает»), нет в Альфе').reset_index(name='Договоров'))
 display(ex_cft)
+display(ex_my)
 
 ex_file = OUT_FILE.with_name(OUT_FILE.name.replace('te_cft_vs_mine', 'te_cft_examples'))
 with pd.ExcelWriter(ex_file, engine='openpyxl') as w:
-    ex_my.to_excel(w, index=False, sheet_name='Есть в Альфе, нет в ЦФТ')
     ex_cft.to_excel(w, index=False, sheet_name='Есть в ЦФТ, нет в Альфе')
+    ex_my.to_excel(w, index=False, sheet_name='Есть в Альфе, нет в ЦФТ')
     for ws in w.book.worksheets:
         autofit(ws)
+        ws.freeze_panes = 'A2'
 print(ex_file)
 """
 )
