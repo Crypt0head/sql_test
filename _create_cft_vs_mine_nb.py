@@ -573,6 +573,61 @@ print(OUT_FILE)
 """
 )
 
+md(
+    """## 9. Примеры для коллег из ЦФТ
+
+По 5 клиентов в каждую сторону: есть в Альфе, но нет во всём файле ЦФТ (ни по ИНН, ни по наименованию); есть в ЦФТ («Работает»), но нет в моей выгрузке. Другие примеры — поменять `seed`.
+"""
+)
+
+code(
+    r"""N = 5
+
+def pick(df, by, n=N, seed=1):
+    df = df.sample(frac=1, random_state=seed)
+    first = df.drop_duplicates(by)
+    return pd.concat([first, df.drop(first.index)]).head(n)
+
+lake_one = (lake.sort_values(['agr_deleted', 'd_valid_to'], ascending=[True, False])
+            .drop_duplicates('agr_key').set_index('agr_key'))
+all_inns = set(cft_all['agr_key'].map(inn_by_key).map(norm_inn).dropna())
+all_names = set(cft_all['Клиент (ЦФТ)'].map(norm_name).dropna())
+
+m = only_my[only_my['Клиент в ЦФТ'].isna()].copy()
+m = m[~m['inn'].isin(all_inns) & ~m['name_n'].isin(all_names)]
+m['Наименование (Альфа)'] = m['agr_key'].map(name_by_key)
+m['Начало (Альфа)'] = m['agr_key'].map(lake_one['d_valid_from']).dt.date
+m['Окончание (Альфа)'] = m['agr_key'].map(lake_one['d_valid_to']).dt.date
+ex_my = pick(m.drop_duplicates('client'), 'РФ')[
+    ['Номер договора (мой)', 'Наименование (Альфа)', 'ИНН (мой)', 'ЦФТ ID', 'РФ',
+     'Начало (Альфа)', 'Окончание (Альфа)']].reset_index(drop=True)
+
+c = only_cft[only_cft['Клиент у меня'].isna()].copy()
+c['Начало (ЦФТ)'] = c['Дата начала (ЦФТ)'].dt.date
+c['Окончание (ЦФТ)'] = c['Дата окончания (ЦФТ)'].dt.date
+c['Окончание (Альфа)'] = pd.to_datetime(c['Дата окончания (Альфа)']).dt.date
+ex_cft = pick(c[c['Статус (ЦФТ)'].eq('Работает')].drop_duplicates('client'), 'Причина')[
+    ['Номер договора (ЦФТ)', 'Клиент (ЦФТ)', 'inn', 'ID (ЦФТ)', 'Код филиала', 'Статус (ЦФТ)',
+     'Начало (ЦФТ)', 'Окончание (ЦФТ)', 'Окончание (Альфа)', 'Причина']
+].rename(columns={'inn': 'ИНН (Альфа)'}).reset_index(drop=True)
+
+print('Клиентов в Альфе, которых нет во всём файле ЦФТ (ни по ИНН, ни по наименованию): %s' % m['client'].nunique())
+display(ex_my)
+print('Клиентов ЦФТ (действуют на %s), которых нет в моей выгрузке: %s, из них со статусом «Работает»: %s'
+      % (as_of_ru, c['client'].nunique(), c[c['Статус (ЦФТ)'].eq('Работает')]['client'].nunique()))
+display(c['Причина'].value_counts().rename_axis('Почему нет у меня').reset_index(name='Договоров'))
+display(ex_cft)
+
+ex_file = OUT_FILE.with_name(OUT_FILE.name.replace('te_cft_vs_mine', 'te_cft_examples'))
+with pd.ExcelWriter(ex_file, engine='openpyxl') as w:
+    ex_my.to_excel(w, index=False, sheet_name='Есть в Альфе, нет в ЦФТ')
+    ex_cft.to_excel(w, index=False, sheet_name='Есть в ЦФТ, нет в Альфе')
+    for ws in w.book.worksheets:
+        autofit(ws)
+print(ex_file)
+"""
+)
+
 out = Path(__file__).with_name("qc_te_cft_vs_mine.ipynb")
 out.write_text(json.dumps(nb, ensure_ascii=False, indent=1), encoding="utf-8")
 print(out)
