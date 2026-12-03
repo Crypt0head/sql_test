@@ -1,0 +1,1365 @@
+# Витрина ТЭ по торговым точкам: объяснение кода тетрадок
+
+Документ для показа кода коллегам. По каждой тетрадке: зачем она нужна и что делает каждая строка кода. Ячейка подключения к Impala одинаковая во всех тетрадках и построчно не разбирается.
+
+Тетрадки запускаются по порядку:
+
+1. `acq_retl_01_trx` — операции.
+2. `acq_retl_02_outlet` — торговые точки.
+3. `acq_retl_03_client` — клиенты.
+4. `acq_retl_04_terminal` — терминалы.
+5. `acq_retl_05_mart` — витрина: операция + точка + клиент + терминал.
+6. `acq_retl_06_profile` — профиль точки: показатели операций и группы для сравнения.
+
+Вторую, третью и четвёртую можно запускать в любом порядке: каждой нужна только первая.
+
+## Общее
+
+**Подключение.** Вторая ячейка каждой тетрадки создаёт подключение к Impala и кладёт его в переменную `imp`: схема по умолчанию `sandbox_ai`, очередь `ai`, вход через Kerberos от имени пользователя.
+
+**Три команды, через которые идут запросы:**
+
+- `with imp:` — открыть соединение на время блока; после блока оно закрывается само.
+- `imp.execute("...")` — выполнить запрос, который ничего не возвращает: создать таблицу, удалить, вставить строки, задать настройку.
+- `imp.fetch("...")` — выполнить запрос и вернуть результат таблицей в тетрадку.
+
+**Как читать SQL-запросы:**
+
+- `with имя as (...)` — подготовительный подзапрос с именем. Дальше в запросе к нему обращаются как к таблице. Их может быть несколько через запятую.
+- После имени таблицы стоит короткий псевдоним: `ods_alpha.scd1_trx t` — дальше эта таблица называется `t`, а её поле `n_trx` пишется `t.n_trx`.
+- `join` — присоединить строки другой таблицы по условию после `on`; строки, для которых пары не нашлось, отбрасываются. `left join` — то же, но строки левой таблицы остаются, даже если пары нет.
+- Даты в ODS хранятся строкой вида `2026-08-01 10:15:00`. Их можно сравнивать со строкой `'2026-08-01'`: порядок строк совпадает с порядком дат.
+
+## 1. acq_retl_01_trx — операции
+
+### Зачем
+
+Собирает таблицу операций `sandbox_ai.tmp_shestopalov_pt_trx`: одна строка — одна покупка по торговому эквайрингу РСХБ за август–октябрь 2026. К каждой операции подписан ИНН клиента по её договору эквайринга. На этой таблице строятся все следующие тетрадки.
+
+Цепочка: операция (`scd1_trx`) → договор операции (`scd1_trx_acq`) → договор (`scd1_agreements`) → клиент (`scd1_companies`, ИНН).
+
+### Ячейка 3. Параметры
+
+```python
+FACT = "sandbox_ai.tmp_shestopalov_pt_trx"
+```
+
+- `FACT = "..."` — имя итоговой таблицы: схема `sandbox_ai`, таблица `tmp_shestopalov_pt_trx`. Записано один раз в переменную, дальше в коде используется `FACT`.
+
+```python
+MONTHS = [
+    ("2026-08-01", "2026-09-01"),
+    ("2026-09-01", "2026-10-01"),
+    ("2026-10-01", "2026-11-01"),
+]
+```
+
+- `MONTHS = [` — начинаем список месяцев, которые нужно собрать.
+- `("2026-08-01", "2026-09-01"),` — август: первая дата — первый день месяца, вторая — первый день следующего месяца. В запросе возьмём операции `>= 2026-08-01` и `< 2026-09-01`, то есть ровно август, включая последний день до 23:59:59.
+- `("2026-09-01", "2026-10-01"),` — сентябрь.
+- `("2026-10-01", "2026-11-01"),` — октябрь.
+- `]` — конец списка.
+
+Чтобы собрать другой период, достаточно поменять этот список: добавить или убрать пары дат.
+### Ячейка 3. Подготовительная часть запроса
+
+```python
+TRX_WITH = """
+```
+
+- `TRX_WITH = """` — начинаем текст запроса и кладём его в переменную `TRX_WITH`. Три кавычки позволяют писать текст в несколько строк. Это подготовительная часть запроса — подзапросы `agr`, `trx`, `trx_agr`. В тексте стоят метки `{d_first}` и `{d_next}`: перед запуском Python подставит на их место даты месяца.
+
+#### Подзапрос `agr` — договоры, по которым берём операции
+
+```sql
+with agr as (
+  select a.n_agr, c.c_inn as inn
+  from ods_alpha.scd1_agreements a
+  join ods_alpha.scd1_companies c
+    on c.n_cmp = a.n_cmp_client
+  where a.acq_class = 'SA'
+    and coalesce(a.ods_deleted_flg, '0') <> '1'
+    and coalesce(c.ods_deleted_flg, '0') <> '1'
+    and a.d_valid_from < '{d_next}'
+    and (a.d_valid_to is null or a.d_valid_to >= '{d_first}')
+    and a.n_agr in (
+      select t.n_agr
+      from ods_alpha.scd1_agr_terms t
+      where t.cf_ter_type = 'P'
+        and coalesce(t.ods_deleted_flg, '0') <> '1'
+        and t.d_valid_from < '{d_next}'
+        and (t.d_valid_to is null or t.d_valid_to >= '{d_first}')
+    )
+),
+```
+
+- `with agr as (` — начинаем подзапрос `agr`: список договоров, по которым берём операции.
+- `select a.n_agr, c.c_inn as inn` — берём номер договора `n_agr` и ИНН клиента `c_inn`, ИНН называем `inn`.
+- `from ods_alpha.scd1_agreements a` — из таблицы договоров эквайринга, псевдоним `a`.
+- `join ods_alpha.scd1_companies c` — присоединяем справочник компаний, псевдоним `c`.
+- `on c.n_cmp = a.n_cmp_client` — по номеру карточки клиента: в договоре он в поле `n_cmp_client`, в справочнике компаний — `n_cmp`. Договор без карточки клиента отпадёт: без ИНН операцию некуда отнести.
+- `where a.acq_class = 'SA'` — условия отбора. Первое: класс договора `SA`, торговый эквайринг.
+- `and coalesce(a.ods_deleted_flg, '0') <> '1'` — договор не удалён в источнике. У каждой записи ODS есть флаг удаления, `1` — удалена. `coalesce(..., '0')` заменяет пустой флаг на `0`: пустой флаг тоже значит «не удалена». Без этого строки с пустым флагом отбросились бы, потому что сравнение пустого значения в SQL не даёт «истину».
+- `and coalesce(c.ods_deleted_flg, '0') <> '1'` — карточка клиента тоже не удалена.
+- `and a.d_valid_from < '{d_next}'` — договор начал действовать раньше первого дня следующего месяца, то есть до конца нашего месяца.
+- `and (a.d_valid_to is null or a.d_valid_to >= '{d_first}')` — и не закончился до начала месяца: дата окончания пустая (бессрочный договор) или не раньше первого дня месяца. Вместе с предыдущей строкой: договор действовал хотя бы один день месяца.
+- `and a.n_agr in (` — и номер договора есть в списке, который выдаёт вложенный запрос ниже.
+- `select t.n_agr` — вложенный запрос выдаёт номера договоров...
+- `from ods_alpha.scd1_agr_terms t` — ...из таблицы условий (тарифов) договоров, псевдоним `t`...
+- `where t.cf_ter_type = 'P'` — ...у которых тип условия `P` — POS-терминал.
+- `and coalesce(t.ods_deleted_flg, '0') <> '1'` — условие не удалено.
+- `and t.d_valid_from < '{d_next}'` — условие начало действовать до конца месяца.
+- `and (t.d_valid_to is null or t.d_valid_to >= '{d_first}')` — и не закончилось до начала месяца.
+- `)` — конец вложенного запроса.
+- `),` — конец подзапроса `agr`; запятая — дальше следующий подзапрос.
+
+#### Подзапрос `trx` — операции месяца
+
+```sql
+trx as (
+  select
+    t.n_trx, t.c_nmrc, t.c_nter, t.d_trx_orig, t.n_amt_src, t.cf_trx_stat, t.n_mcc, t.n_bin, t.c_mrc_city,
+    row_number() over (partition by t.n_trx order by t.ods_commit_ts desc) as rn
+  from ods_alpha.scd1_trx t
+  where t.d_trx_orig >= '{d_first}'
+    and t.d_trx_orig < '{d_next}'
+    and t.c_trx_class = 'SA'
+    and t.c_trx_type = 'S01'
+    and t.c_nter is not null
+    and coalesce(t.ods_deleted_flg, '0') <> '1'
+    and t.c_fiid_acq in (
+      select f.c_fiid
+      from ods_alpha.scd1_base24_fiids f
+      where f.c_fiid_grp = 'RSHB'
+    )
+),
+```
+
+- `trx as (` — подзапрос `trx`: операции месяца.
+- `select` — берём поля:
+- `t.n_trx, t.c_nmrc, t.c_nter, t.d_trx_orig, t.n_amt_src, t.cf_trx_stat, t.n_mcc, t.n_bin, t.c_mrc_city,` — номер операции, номер торговой точки, номер терминала, дата и время операции, сумма, статус (`R` — отказ), MCC в чеке, BIN карты покупателя (первые цифры номера карты, по ним виден банк-эмитент), город точки из операции.
+- `row_number() over (partition by t.n_trx order by t.ods_commit_ts desc) as rn` — одна операция может лежать в таблице несколькими строками: её загружали в хранилище несколько раз. `row_number()` нумерует строки: `partition by t.n_trx` — нумерация отдельно для каждого номера операции, `order by t.ods_commit_ts desc` — от самой свежей загрузки к старой. Номер кладём в поле `rn`. Ниже возьмём `rn = 1` — самую свежую версию операции.
+- `from ods_alpha.scd1_trx t` — из таблицы операций эквайринга, псевдоним `t`.
+- `where t.d_trx_orig >= '{d_first}'` — дата операции не раньше первого дня месяца...
+- `and t.d_trx_orig < '{d_next}'` — ...и раньше первого дня следующего месяца.
+- `and t.c_trx_class = 'SA'` — класс операции — торговый эквайринг.
+- `and t.c_trx_type = 'S01'` — тип операции — покупка. Возвраты, отмены и прочие типы не берём.
+- `and t.c_nter is not null` — у операции указан терминал.
+- `and coalesce(t.ods_deleted_flg, '0') <> '1'` — запись не удалена.
+- `and t.c_fiid_acq in (` — код эквайера операции есть в списке из вложенного запроса:
+- `select f.c_fiid` — коды участников...
+- `from ods_alpha.scd1_base24_fiids f` — ...из справочника участников процессинга Base24...
+- `where f.c_fiid_grp = 'RSHB'` — ...которые входят в группу `RSHB`. Так оставляем операции, прошедшие через эквайринг РСХБ.
+- `)` — конец вложенного запроса.
+- `),` — конец подзапроса `trx`.
+
+#### Подзапрос `trx_agr` — договор каждой операции
+
+```sql
+trx_agr as (
+  select ta.n_trx, min(ta.n_agr) as n_agr
+  from ods_alpha.scd1_trx_acq ta
+  join agr
+    on agr.n_agr = ta.n_agr
+  where ta.n_trx in (select n_trx from trx)
+  group by ta.n_trx
+)
+"""
+```
+
+- `trx_agr as (` — подзапрос `trx_agr`: какой договор у каждой операции.
+- `select ta.n_trx, min(ta.n_agr) as n_agr` — номер операции и наименьший из её подходящих договоров.
+- `from ods_alpha.scd1_trx_acq ta` — из таблицы связи «операция → договор эквайринга», псевдоним `ta`.
+- `join agr` — присоединяем подзапрос `agr`...
+- `on agr.n_agr = ta.n_agr` — ...по номеру договора. Остаются только договоры, прошедшие условия `agr`.
+- `where ta.n_trx in (select n_trx from trx)` — только операции нашего месяца из `trx`, чтобы не читать связь за все годы.
+- `group by ta.n_trx` — одна строка на операцию. Если подходящих договоров несколько, `min` выбирает договор с наименьшим номером. Проверка `09_lineage_checks` показала, что договор у операции всегда один; `min` — страховка, чтобы строки операции не размножились.
+- `)` — конец подзапроса `trx_agr`.
+- `"""` — конец текста `TRX_WITH`.
+
+### Ячейка 3. Итоговая выборка
+
+```python
+TRX_SELECT = """
+select
+  agr.inn,
+  t.c_nmrc as retl_id,
+  t.c_nter as id_pos_terminal,
+  ta.n_agr,
+  t.n_trx as transaction_id,
+  cast(t.d_trx_orig as timestamp) as date_t,
+  t.n_amt_src as sum_t,
+  t.cf_trx_stat as status,
+  t.n_mcc as mcc_check,
+  t.n_bin as card_bin,
+  t.c_mrc_city as mrc_city
+from trx t
+join trx_agr ta
+  on ta.n_trx = t.n_trx
+join agr
+  on agr.n_agr = ta.n_agr
+where t.rn = 1
+"""
+```
+
+- `TRX_SELECT = """` — вторая часть запроса, итоговая выборка, в переменную `TRX_SELECT`.
+- `select` — поля итоговой таблицы:
+- `agr.inn,` — ИНН клиента договора.
+- `t.c_nmrc as retl_id,` — номер торговой точки, в витрине называется `retl_id`.
+- `t.c_nter as id_pos_terminal,` — номер терминала.
+- `ta.n_agr,` — номер договора эквайринга.
+- `t.n_trx as transaction_id,` — номер операции.
+- `cast(t.d_trx_orig as timestamp) as date_t,` — дата и время операции. В источнике это строка; `cast(... as timestamp)` превращает её в настоящую дату-время, чтобы дальше брать из неё час, день недели и месяц.
+- `t.n_amt_src as sum_t,` — сумма операции.
+- `t.cf_trx_stat as status,` — статус операции, `R` — отказ.
+- `t.n_mcc as mcc_check,` — MCC из чека: код, который процессинг записал в операцию.
+- `t.n_bin as card_bin,` — BIN карты.
+- `t.c_mrc_city as mrc_city` — город точки из операции.
+- `from trx t` — берём операции из подзапроса `trx`, псевдоним `t`.
+- `join trx_agr ta` — присоединяем договор операции...
+- `on ta.n_trx = t.n_trx` — ...по номеру операции. Операции без подходящего договора отпадают: это не наш торговый эквайринг или договор не прошёл условия.
+- `join agr` — присоединяем договор с ИНН клиента...
+- `on agr.n_agr = ta.n_agr` — ...по номеру договора.
+- `where t.rn = 1` — из нескольких версий одной операции оставляем самую свежую.
+- `"""` — конец текста `TRX_SELECT`.
+
+### Ячейка 3. Запуск по месяцам
+
+```python
+with imp:
+    imp.execute("set MEM_LIMIT=12g")
+    imp.execute(f"drop table if exists {FACT}")
+    for i, (d_first, d_next) in enumerate(MONTHS):
+        with_part = TRX_WITH.format(d_first=d_first, d_next=d_next)
+        if i == 0:
+            imp.execute(f"create table {FACT} as {with_part} {TRX_SELECT}")
+        else:
+            imp.execute(f"{with_part} insert into {FACT} {TRX_SELECT}")
+        print(d_first[:7], "готов")
+```
+
+- `with imp:` — открываем соединение с Impala на время блока.
+- `imp.execute("set MEM_LIMIT=12g")` — разрешаем запросам использовать до 12 ГБ памяти на узел кластера. С лимитом по умолчанию запрос по месяцу операций может не уложиться.
+- `imp.execute(f"drop table if exists {FACT}")` — удаляем прошлую версию таблицы, если она есть: факт собирается заново целиком. Буква `f` перед кавычками разрешает подставлять переменные в фигурных скобках: `{FACT}` превратится в имя таблицы.
+- `for i, (d_first, d_next) in enumerate(MONTHS):` — повторяем блок ниже для каждого месяца из `MONTHS`. `enumerate` выдаёт порядковый номер месяца `i` (0, 1, 2) и пару дат, которая раскладывается в `d_first` и `d_next`.
+- `with_part = TRX_WITH.format(d_first=d_first, d_next=d_next)` — подставляем даты месяца в подготовительную часть запроса на место меток `{d_first}` и `{d_next}`; результат — в `with_part`.
+- `if i == 0:` — если это первый месяц...
+- `imp.execute(f"create table {FACT} as {with_part} {TRX_SELECT}")` — ...создаём таблицу из результата запроса: `create table имя as` + подготовительная часть + итоговая выборка.
+- `else:` — для остальных месяцев...
+- `imp.execute(f"{with_part} insert into {FACT} {TRX_SELECT}")` — ...дописываем строки в уже созданную таблицу. В Impala при вставке подготовительная часть `with` должна стоять перед `insert into`, а при создании таблицы — после `as`. Поэтому запрос хранится двумя кусками и склеивается в разном порядке.
+- `print(d_first[:7], "готов")` — печатаем первые 7 символов даты и слово «готов», например `2026-08 готов`, чтобы видеть ход сборки.
+
+### Ячейка 4. Проверка
+
+```python
+with imp:
+    display(imp.fetch("""
+select substr(cast(date_t as string), 1, 7) as month,
+       count(*) as rows_cnt,
+       count(distinct transaction_id) as trx_cnt
+from sandbox_ai.tmp_shestopalov_pt_trx
+group by 1
+order by 1
+"""))
+```
+
+- `with imp:` — открываем соединение.
+- `display(imp.fetch("""` — выполняем запрос и показываем результат таблицей.
+- `select substr(cast(date_t as string), 1, 7) as month,` — дату переводим в строку и берём первые 7 символов — год и месяц, например `2026-08`; поле называем `month`.
+- `count(*) as rows_cnt,` — сколько строк в месяце.
+- `count(distinct transaction_id) as trx_cnt` — сколько разных номеров операций в месяце.
+- `from sandbox_ai.tmp_shestopalov_pt_trx` — из собранной таблицы операций.
+- `group by 1` — группируем по первому полю в `select`, по месяцу.
+- `order by 1` — сортируем по месяцу.
+- `"""))` — конец текста запроса и закрывающие скобки `fetch` и `display`.
+
+Как читать результат: `rows_cnt` и `trx_cnt` должны совпадать в каждом месяце — тогда каждая операция записана одной строкой и дублей нет. Сумма за три месяца должна совпасть с числом операций в старой витрине по ИНН. На первом запуске: 7 689 761 + 7 326 111 + 7 338 607 = 22 354 479 — ровно как в старой витрине.
+
+### Ограничение сборки и план на годовой период
+
+**Как сказать коллегам.** «Сейчас факт собирается заново целиком при каждом запуске: таблица удаляется, и все месяцы считаются с нуля. Для трёх месяцев это приемлемо. Для года так делать нельзя, и при переходе на годовой период я поменяю схему сборки: каждый месяц будет записываться отдельно, а уже собранные месяцы при перезапуске пересчитываться не будут».
+
+**В чём проблема текущей схемы:**
+
+- Каждый месяц читает исходную таблицу операций `scd1_trx` — порядка 80 ГБ на месяц, от нескольких минут до четверти часа в зависимости от загрузки кластера. За год это 13–14 таких запросов подряд.
+- Если сборка упадёт на десятом месяце (кончилась память, кластер перегружен, оборвалось соединение), всё начинается сначала: первая строка ячейки удаляет таблицу.
+- Нельзя пересобрать один месяц. Если данные за последний месяц догружались в ODS после сборки, придётся пересчитывать весь год.
+
+**Что будет сделано для годового периода:**
+
+1. Каждый месяц собирается и сохраняется отдельно — в свою партицию одной таблицы или в свою месячную таблицу с последующей склейкой.
+2. Перед сборкой тетрадка проверяет, какие месяцы уже есть, и собирает только недостающие. Если запуск оборвался, перезапуск продолжит с того месяца, на котором остановился.
+3. Параметр со списком месяцев для пересборки: обновить только последний месяц, не трогая остальные.
+4. Остальные тетрадки (`02`–`06`) не меняются: они читают готовую таблицу операций.
+
+**Почему не сделано сейчас.** Вариант с партициями пробовали на трёх месяцах. Логика работает, но сборка шла заметно дольше обычного. Основное время уходило на чтение `scd1_trx`, которое одинаково в любой схеме, — похоже на загрузку кластера в тот момент. Чтобы не рисковать текущими результатами, для трёх месяцев оставлена простая проверенная схема. Перед годовой сборкой вариант с помесячной записью будет проверен на одном-двух месяцах и сравнен по времени с текущим.
+
+### Вопросы, которые могут задать
+
+**Почему MCC в чеке может отличаться от MCC точки?** MCC в терминале не хранится. Процессинг при каждой операции берёт текущий MCC точки и пишет его в чек. Если банк поменял точке код посреди периода, в чеках будут оба кода. Проверка `09_lineage_checks` показала: все расхождения (0,4% операций, 44 точки) — коды, которые были у точки раньше.
+
+**Почему клиент берётся по договору, а не по точке?** Операция идёт клиенту по договору эквайринга. Проверка показала, что владелец точки по справочнику совпадает с клиентом договора у всех точек.
+
+**Почему отказы не убираются?** Доля успешных операций сама по себе показатель для антифрода. Отказы отсекаются там, где нужны только успешные операции, — в профиле и тестах.
+
+**Что поменялось по сравнению со старой `01_te_trx`?** MCC и профиль точки больше не подтягиваются в факт — это делает `acq_retl_02_outlet`. Дубли операции схлопываются целой самой свежей строкой, а не смесью полей разных версий. Факт собирается целиком, без промежуточных таблиц. Убраны лишние приведения типов и поля `type_t` и `payment_system`.
+
+## 2. acq_retl_02_outlet — торговые точки
+
+### Зачем
+
+Собирает таблицу `sandbox_ai.tmp_shestopalov_pt_outlet`: одна строка — одна торговая точка (`retl_id`), по которой были операции в `acq_retl_01_trx`. Здесь решается, к какой группе MCC относится точка, и ставится флаг, что точке меняли MCC. Атрибуты точки — из справочника точек `ods_alpha.scd1_merchants`: в нём одна запись на номер точки `c_nmrc`.
+
+### Ячейка 3. Сборка таблицы
+
+```python
+with imp:
+    imp.execute("drop table if exists sandbox_ai.tmp_shestopalov_pt_outlet")
+    imp.execute("""
+create table sandbox_ai.tmp_shestopalov_pt_outlet as
+```
+
+- `with imp:` — открываем соединение с Impala.
+- `imp.execute("drop table if exists ...")` — удаляем прошлую версию таблицы точек, если она есть.
+- `imp.execute("""` — начинаем текст запроса, который создаст таблицу.
+- `create table sandbox_ai.tmp_shestopalov_pt_outlet as` — создать таблицу из результата запроса ниже.
+
+#### Подзапрос `points` — точки из операций
+
+```sql
+with points as (
+  select retl_id, inn, count(*) as trx_cnt, min(date_t) as first_trx, max(date_t) as last_trx
+  from sandbox_ai.tmp_shestopalov_pt_trx
+  group by retl_id, inn
+),
+```
+
+- `with points as (` — подзапрос `points`: список точек из операций.
+- `select retl_id, inn,` — номер точки и ИНН клиента.
+- `count(*) as trx_cnt,` — сколько операций у точки, включая отказы.
+- `min(date_t) as first_trx, max(date_t) as last_trx` — дата и время первой и последней операции точки за период.
+- `from sandbox_ai.tmp_shestopalov_pt_trx` — из таблицы операций.
+- `group by retl_id, inn` — одна строка на точку. `inn` стоит в группировке, чтобы попасть в результат; у каждой точки один клиент (проверка `09_lineage_checks`), поэтому строк столько же, сколько точек.
+- `),` — конец подзапроса.
+
+#### Подзапрос `mcc_trx` — операции точки под каждым MCC
+
+```sql
+mcc_trx as (
+  select retl_id, mcc_check, count(*) as trx_cnt, min(date_t) as first_trx, max(date_t) as last_trx
+  from sandbox_ai.tmp_shestopalov_pt_trx
+  where status <> 'R'
+  group by retl_id, mcc_check
+),
+```
+
+- `mcc_trx as (` — подзапрос `mcc_trx`.
+- `select retl_id, mcc_check,` — номер точки и MCC из чека.
+- `count(*) as trx_cnt,` — сколько операций прошло у точки под этим кодом.
+- `min(date_t) as first_trx, max(date_t) as last_trx` — первый и последний чек с этим кодом. По ним видно, когда точка работала под каждым кодом.
+- `from sandbox_ai.tmp_shestopalov_pt_trx` — из таблицы операций.
+- `where status <> 'R'` — только успешные операции, без отказов. MCC берём по операциям, которые реально прошли.
+- `group by retl_id, mcc_check` — одна строка на пару «точка + код».
+- `),` — конец подзапроса.
+
+#### Подзапрос `mcc` — самый частый код и число кодов
+
+```sql
+mcc as (
+  select
+    retl_id,
+    mcc_check,
+    row_number() over (partition by retl_id order by trx_cnt desc, mcc_check) as rn,
+    count(*) over (partition by retl_id) as mcc_n
+  from mcc_trx
+),
+```
+
+- `mcc as (` — подзапрос `mcc`.
+- `select retl_id, mcc_check,` — номер точки и код.
+- `row_number() over (partition by retl_id order by trx_cnt desc, mcc_check) as rn,` — нумеруем коды внутри каждой точки (`partition by retl_id`): первым идёт код с наибольшим числом операций (`trx_cnt desc`). Если у двух кодов операций поровну, первым встаёт меньший код (`mcc_check`), чтобы результат не менялся от запуска к запуску. Номер — в поле `rn`; дальше возьмём `rn = 1`.
+- `count(*) over (partition by retl_id) as mcc_n` — сколько строк у точки в `mcc_trx`, то есть сколько разных MCC было в её успешных чеках. В отличие от `group by`, `over` не схлопывает строки: число пишется в каждую строку точки.
+- `from mcc_trx` — из предыдущего подзапроса.
+- `),` — конец подзапроса.
+
+#### Подзапрос `mcc_list` — все коды точки одной строкой
+
+```sql
+mcc_list as (
+  select
+    retl_id,
+    group_concat(concat(cast(mcc_check as string), ': ', cast(trx_cnt as string),
+                        ' (', substr(cast(first_trx as string), 1, 10),
+                        ' – ', substr(cast(last_trx as string), 1, 10), ')'), ', ') as mcc_trx_period
+  from mcc_trx
+  group by retl_id
+)
+```
+
+- `mcc_list as (` — подзапрос `mcc_list`.
+- `select retl_id,` — номер точки.
+- `concat(...)` — склеивает куски в одну строку по каждому коду: код, `: `, число операций, ` (`, дата первого чека, ` – `, дата последнего чека, `)`. Получается, например, `5411: 4204 (2026-08-01 – 2026-08-12)`.
+- `cast(... as string)` — склеивать можно только строки, поэтому код, число и дату переводим в строку.
+- `substr(..., 1, 10)` — из даты-времени `2026-08-01 04:13:18` оставляем первые 10 символов, только дату.
+- `group_concat(..., ', ')` — склеивает строки всех кодов точки через запятую: `5411: 4204 (2026-08-01 – 2026-08-12), 5499: 30261 (2026-08-12 – 2026-10-31)`. Порядок кодов в строке Impala не гарантирует.
+- `as mcc_trx_period` — имя поля.
+- `from mcc_trx` — из подзапроса `mcc_trx`.
+- `group by retl_id` — одна строка на точку.
+- `)` — конец подзапроса; запятой нет, дальше итоговая выборка.
+
+#### Итоговая выборка
+
+```sql
+select
+  p.retl_id,
+  p.inn,
+  c.c_inn as owner_inn,
+  case when c.c_inn = p.inn then 1 else 0 end as owner_match,
+  k.mcc_check as mcc_period,
+  m.n_mcc as mcc_outlet,
+  k.mcc_n as mcc_cnt_period,
+  l.mcc_trx_period,
+  case when k.mcc_n > 1 or k.mcc_check <> m.n_mcc then 1 else 0 end as mcc_changed,
+  m.c_mrc_profile as mcc_profile,
+  m.c_mrc_name_rus as outlet_name,
+  m.c_mrc_address_rus as outlet_address,
+  substr(m.c_okato, 1, 2) as region_outlet,
+  p.trx_cnt,
+  p.first_trx,
+  p.last_trx
+from points p
+left join mcc k
+  on k.retl_id = p.retl_id
+ and k.rn = 1
+left join mcc_list l
+  on l.retl_id = p.retl_id
+left join ods_alpha.scd1_merchants m
+  on m.c_nmrc = p.retl_id
+left join ods_alpha.scd1_companies c
+  on c.n_cmp = m.n_cmp
+""")
+```
+
+- `select` — поля таблицы точек:
+- `p.retl_id,` — номер точки.
+- `p.inn,` — ИНН клиента по договору операций.
+- `c.c_inn as owner_inn,` — ИНН владельца точки по справочнику точек.
+- `case when c.c_inn = p.inn then 1 else 0 end as owner_match,` — 1, если владелец по справочнику тот же, что клиент договора. `case when условие then 1 else 0 end` — «если условие верно, 1, иначе 0». Сейчас совпадает у всех точек, поле оставлено как контроль.
+- `k.mcc_check as mcc_period,` — самый частый MCC в успешных чеках за период. По нему точка попадает в группу для сравнения: это код, под которым точка реально работала.
+- `m.n_mcc as mcc_outlet,` — текущий MCC точки в справочнике.
+- `k.mcc_n as mcc_cnt_period,` — сколько разных MCC было в чеках.
+- `l.mcc_trx_period,` — все коды с числом операций и датами.
+- `case when k.mcc_n > 1 or k.mcc_check <> m.n_mcc then 1 else 0 end as mcc_changed,` — флаг смены MCC: 1, если в чеках больше одного кода или самый частый код не равен текущему в справочнике.
+- `m.c_mrc_profile as mcc_profile,` — профиль точки из справочника (укрупнённая группа вида деятельности).
+- `m.c_mrc_name_rus as outlet_name,` — название точки.
+- `m.c_mrc_address_rus as outlet_address,` — адрес точки.
+- `substr(m.c_okato, 1, 2) as region_outlet,` — регион точки: первые 2 цифры кода ОКАТО, например 45 — Москва, 93 — Тыва.
+- `p.trx_cnt, p.first_trx, p.last_trx` — число операций и даты первой и последней операции из `points`.
+- `from points p` — основа — точки из операций, псевдоним `p`. Все остальные таблицы присоединяются через `left join`, поэтому ни одна точка не потеряется.
+- `left join mcc k` — присоединяем коды точки...
+- `on k.retl_id = p.retl_id` — ...по номеру точки...
+- `and k.rn = 1` — ...только самый частый код. Если у точки не было ни одной успешной операции, пары не будет, и `mcc_period` останется пустым.
+- `left join mcc_list l on l.retl_id = p.retl_id` — присоединяем строку со всеми кодами.
+- `left join ods_alpha.scd1_merchants m on m.c_nmrc = p.retl_id` — присоединяем справочник точек по номеру точки.
+- `left join ods_alpha.scd1_companies c on c.n_cmp = m.n_cmp` — присоединяем справочник компаний по карточке владельца точки, чтобы получить его ИНН.
+- `""")` — конец текста запроса и скобка `execute`.
+
+### Ячейка 4. Проверка
+
+```python
+import pandas as pd
+
+pd.set_option("display.max_colwidth", None)
+```
+
+- `import pandas as pd` — подключаем библиотеку pandas, в которой тетрадка показывает таблицы.
+- `pd.set_option("display.max_colwidth", None)` — не обрезать длинный текст в колонках, чтобы `mcc_trx_period` было видно целиком.
+
+```sql
+select count(*) as outlets,
+       count(distinct retl_id) as unique_outlets,
+       sum(case when mcc_outlet is null then 1 else 0 end) as not_in_merchants,
+       sum(owner_match) as owner_match,
+       sum(mcc_changed) as mcc_changed,
+       sum(case when mcc_period <> mcc_outlet then 1 else 0 end) as mcc_period_not_current,
+       sum(case when region_outlet is null or region_outlet = '' then 1 else 0 end) as no_region
+from sandbox_ai.tmp_shestopalov_pt_outlet
+```
+
+- `count(*) as outlets,` — сколько строк в таблице.
+- `count(distinct retl_id) as unique_outlets,` — сколько разных точек. Должно совпасть с `outlets`: одна строка на точку.
+- `sum(case when mcc_outlet is null then 1 else 0 end) as not_in_merchants,` — сколько точек не нашлось в справочнике. Приём `sum(case when ... then 1 else 0 end)` считает строки, для которых условие верно.
+- `sum(owner_match) as owner_match,` — у скольких точек владелец совпал с клиентом договора.
+- `sum(mcc_changed) as mcc_changed,` — скольким точкам меняли MCC.
+- `sum(case when mcc_period <> mcc_outlet ...) as mcc_period_not_current,` — у скольких точек самый частый код в чеках не равен текущему.
+- `sum(case when region_outlet is null or region_outlet = '' ...) as no_region` — у скольких точек нет региона.
+- `from sandbox_ai.tmp_shestopalov_pt_outlet` — из собранной таблицы точек.
+
+Результат запуска: 7482 точки, все уникальны, все есть в справочнике, у всех владелец совпал с клиентом, MCC менялся у 44, у 5 самый частый код не равен текущему, регион заполнен у всех.
+
+```sql
+select retl_id, mcc_period, mcc_outlet, mcc_cnt_period, mcc_trx_period, trx_cnt, first_trx, last_trx
+from sandbox_ai.tmp_shestopalov_pt_outlet
+where mcc_changed = 1
+order by trx_cnt desc
+limit 50
+```
+
+- `select ...` — показываем коды и даты точки.
+- `where mcc_changed = 1` — только точки, которым меняли MCC.
+- `order by trx_cnt desc` — сначала точки с наибольшим числом операций.
+- `limit 50` — не больше 50 строк.
+
+Как читать `mcc_trx_period`: если периоды кодов идут друг за другом, код сменили, и дата смены — первая дата нового кода. Если пересекаются, оба кода работали одновременно. На первом запуске большинство таких точек — одна сеть: все её точки работали под 5411 с 1 по 12 августа и под 5499 с 12 августа, то есть сеть перекодировали одним днём.
+
+### Вопросы, которые могут задать
+
+**Почему группа по MCC из чеков, а не из справочника?** В справочнике только текущий код. Если точке сменили код посреди периода, по справочнику она попала бы в группу, в которой не работала большую часть времени.
+
+**Почему у некоторых точек `mcc_period` пустой?** У точки были только отказы: успешных чеков нет, код за период определить не из чего.
+
+**Почему `trx_cnt` больше суммы чисел в `mcc_trx_period`?** `trx_cnt` считает все операции, а `mcc_trx_period` — только успешные. Разница — отказы.
+
+## 3. acq_retl_03_client — клиенты
+
+### Зачем
+
+Собирает таблицу `sandbox_ai.tmp_shestopalov_pt_client`: одна строка — один ИНН из операций. Здесь атрибуты клиента: ОКВЭД, форма собственности, регион регистрации, филиал, ОГРН, юридический адрес, зона ответственности и размер бизнеса, дата подключения к эквайрингу. Точки одного клиента получат в витрине одинаковые атрибуты клиента.
+
+Источники:
+
+- ЦФТ (схема `ods`) — ОКВЭД, форма, регион, филиал, ОГРН: от договора к карточке клиента и справочникам.
+- OCRM (`ocrm_ul.s_org_ext`) — зона ответственности, по ней размер бизнеса.
+- `ods_alpha.scd1_companies` — юридический адрес.
+- `ods_alpha.scd1_agreements` — даты договоров эквайринга.
+
+### Ячейка 3. Сборка таблицы
+
+```python
+with imp:
+    imp.execute("drop table if exists sandbox_ai.tmp_shestopalov_pt_client")
+    imp.execute("""
+create table sandbox_ai.tmp_shestopalov_pt_client as
+```
+
+- `with imp:` — открываем соединение.
+- `imp.execute("drop table if exists ...")` — удаляем прошлую версию таблицы клиентов.
+- `create table sandbox_ai.tmp_shestopalov_pt_client as` — создаём таблицу из результата запроса ниже.
+
+#### Подзапрос `agr` — договоры клиентов из операций
+
+```sql
+with agr as (
+  select distinct f.inn, a.abs_agr_id, a.d_valid_from, c.c_jur_address
+  from (select distinct inn, n_agr from sandbox_ai.tmp_shestopalov_pt_trx) f
+  join ods_alpha.scd1_agreements a
+    on a.n_agr = f.n_agr
+  left join ods_alpha.scd1_companies c
+    on c.n_cmp = a.n_cmp_client
+  where coalesce(a.ods_deleted_flg, '0') <> '1'
+),
+```
+
+- `with agr as (` — подзапрос `agr`.
+- `select distinct f.inn, a.abs_agr_id, a.d_valid_from, c.c_jur_address` — ИНН, номер договора в ЦФТ (`abs_agr_id`, по нему ниже ищем договор в ЦФТ), дата начала договора и юридический адрес клиента. `distinct` убирает повторяющиеся строки.
+- `from (select distinct inn, n_agr from sandbox_ai.tmp_shestopalov_pt_trx) f` — берём из операций уникальные пары «ИНН + договор», псевдоним `f`. Так читаем 22 млн операций один раз и получаем короткий список договоров.
+- `join ods_alpha.scd1_agreements a on a.n_agr = f.n_agr` — присоединяем договоры эквайринга по номеру.
+- `left join ods_alpha.scd1_companies c on c.n_cmp = a.n_cmp_client` — присоединяем карточку клиента за юридическим адресом; `left join` — договор не теряется, даже если адреса нет.
+- `where coalesce(a.ods_deleted_flg, '0') <> '1'` — договор не удалён.
+- `),` — конец подзапроса.
+
+#### Подзапрос `cft` — атрибуты клиента в ЦФТ
+
+```sql
+cft as (
+  select
+    m.id as agr_id,
+    okv.c_code as okved,
+    fp.c_short_name as okopf,
+    substring(cl.c_okato_code, 1, 2) as region,
+    br.c_shortlabel as filial,
+    corp.c_register_gos_reg_num_rec as ogrn
+  from ods.scd1_z_r2_ip_merchants m
+  left join ods.scd1_z_client cl
+    on cl.id = m.c_cl_org
+  left join ods.scd1_z_cl_corp corp
+    on corp.id = m.c_cl_org
+  left join ods.scd1_z_form_property fp
+    on fp.id = corp.c_forma
+  left join ods.scd1_z_depart dep
+    on dep.id = m.c_depart
+  left join ods.scd1_z_branch br
+    on br.id = dep.c_filial
+  left join ods.scd1_z_okved_period okvp
+    on okvp.collection_id = cl.c_okved_in_period
+   and okvp.c_main = '1'
+   and okvp.c_date_end is null
+  left join ods.scd1_z_okved okv
+    on okv.id = okvp.c_okved
+),
+```
+
+- `cft as (` — подзапрос `cft`: атрибуты клиента по каждому договору эквайринга в ЦФТ.
+- `m.id as agr_id,` — номер договора в ЦФТ; по нему подзапрос соединится с `agr.abs_agr_id`.
+- `okv.c_code as okved,` — код основного ОКВЭД, например `47.11`.
+- `fp.c_short_name as okopf,` — организационно-правовая форма: ООО, ИП, АО.
+- `substring(cl.c_okato_code, 1, 2) as region,` — регион регистрации клиента: первые 2 цифры ОКАТО.
+- `br.c_shortlabel as filial,` — филиал банка, который ведёт договор.
+- `corp.c_register_gos_reg_num_rec as ogrn` — ОГРН.
+- `from ods.scd1_z_r2_ip_merchants m` — договоры эквайринга в ЦФТ, псевдоним `m`.
+- `left join ods.scd1_z_client cl on cl.id = m.c_cl_org` — карточка клиента договора.
+- `left join ods.scd1_z_cl_corp corp on corp.id = m.c_cl_org` — данные юрлица той же карточки: форма и ОГРН.
+- `left join ods.scd1_z_form_property fp on fp.id = corp.c_forma` — справочник форм собственности: по коду формы получаем её название.
+- `left join ods.scd1_z_depart dep on dep.id = m.c_depart` — подразделение банка, которое ведёт договор.
+- `left join ods.scd1_z_branch br on br.id = dep.c_filial` — филиал этого подразделения.
+- `left join ods.scd1_z_okved_period okvp on okvp.collection_id = cl.c_okved_in_period` — список ОКВЭД клиента с периодами действия...
+- `and okvp.c_main = '1'` — ...только основной ОКВЭД...
+- `and okvp.c_date_end is null` — ...и действующий сейчас: дата окончания пустая.
+- `left join ods.scd1_z_okved okv on okv.id = okvp.c_okved` — справочник ОКВЭД: по ссылке получаем код.
+- `),` — конец подзапроса. Все соединения `left join`: если какого-то атрибута нет, договор всё равно остаётся, а поле будет пустым.
+
+#### Подзапрос `ocrm` — последняя запись клиента в OCRM
+
+```sql
+ocrm as (
+  select inn, area, row_number() over (partition by inn order by created desc) as rn
+  from (
+    select regexp_replace(x_inn, '[^0-9]', '') as inn, replace(x_area_resp, ' ', '') as area, created
+    from ocrm_ul.s_org_ext
+    where coalesce(x_removed_flg, 'N') = 'N'
+      and coalesce(x_duplicate_flg, 'N') = 'N'
+  ) s
+  where inn in (select inn from sandbox_ai.tmp_shestopalov_pt_trx)
+),
+```
+
+- `ocrm as (` — подзапрос `ocrm`.
+- `select inn, area, row_number() over (partition by inn order by created desc) as rn` — ИНН, зона ответственности и номер записи внутри ИНН от самой свежей (`created desc`) к старой. Дальше возьмём `rn = 1`.
+- `from (` — читаем из вложенного запроса:
+- `select regexp_replace(x_inn, '[^0-9]', '') as inn,` — ИНН из OCRM без лишних символов: `regexp_replace` удаляет всё, что не цифра (пробелы, буквы), чтобы ИНН совпал с ИНН из операций.
+- `replace(x_area_resp, ' ', '') as area,` — зона ответственности без пробелов, чтобы сравнение ниже не зависело от того, как её набрали.
+- `created` — дата создания записи.
+- `from ocrm_ul.s_org_ext` — карточки организаций в OCRM.
+- `where coalesce(x_removed_flg, 'N') = 'N'` — карточка не удалена...
+- `and coalesce(x_duplicate_flg, 'N') = 'N'` — ...и не помечена как дубль.
+- `) s` — конец вложенного запроса, псевдоним `s`.
+- `where inn in (select inn from sandbox_ai.tmp_shestopalov_pt_trx)` — только клиенты из наших операций.
+- `),` — конец подзапроса.
+
+#### Подзапрос `zo` — зона ответственности
+
+```sql
+zo as (
+  select
+    inn,
+    case
+      when area like 'ДММБ%' or area like 'ДМСБ(ми%' then 'ДМ'
+      when area like 'ДМСБ(ма%' or area like 'ДМСБ(ср%' or area like 'ДСБ%' then 'ДМСБ'
+      when area like 'ДКБ%' then 'ДКБ'
+      when area like 'ДРПА%' or area like 'ДРА%' then 'ДРПА'
+      when lower(area) like 'неподлежит%' then 'Не подлежит сегментации'
+    end as ssp_ocrm
+  from ocrm
+  where rn = 1
+),
+```
+
+- `zo as (` — подзапрос `zo`.
+- `select inn,` — ИНН.
+- `case` — разбираем текст зоны ответственности на укрупнённые группы. `like 'ДММБ%'` — текст начинается с `ДММБ`, знак `%` — любые символы дальше.
+- `when area like 'ДММБ%' or area like 'ДМСБ(ми%' then 'ДМ'` — микро- и малый бизнес → `ДМ`.
+- `when area like 'ДМСБ(ма%' or area like 'ДМСБ(ср%' or area like 'ДСБ%' then 'ДМСБ'` — малый и средний бизнес → `ДМСБ`.
+- `when area like 'ДКБ%' then 'ДКБ'` — крупный бизнес → `ДКБ`.
+- `when area like 'ДРПА%' or area like 'ДРА%' then 'ДРПА'` — агробизнес → `ДРПА`.
+- `when lower(area) like 'неподлежит%' then 'Не подлежит сегментации'` — `lower` переводит текст в строчные буквы, чтобы не зависеть от регистра.
+- `end as ssp_ocrm` — конец разбора, поле `ssp_ocrm`. Если ни одно условие не подошло, поле пустое.
+- `from ocrm where rn = 1` — только самая свежая запись по ИНН.
+- `),` — конец подзапроса.
+
+#### Подзапрос `first_sa` — дата подключения к эквайрингу
+
+```sql
+first_sa as (
+  select c.c_inn as inn, min(a.d_valid_from) as date_acquiring
+  from ods_alpha.scd1_agreements a
+  join ods_alpha.scd1_companies c
+    on c.n_cmp = a.n_cmp_client
+  where a.acq_class = 'SA'
+    and coalesce(a.ods_deleted_flg, '0') <> '1'
+    and c.c_inn in (select inn from sandbox_ai.tmp_shestopalov_pt_trx)
+  group by c.c_inn
+)
+```
+
+- `first_sa as (` — подзапрос `first_sa`.
+- `select c.c_inn as inn, min(a.d_valid_from) as date_acquiring` — ИНН и самая ранняя дата начала договора: с какого момента клиент вообще работает с эквайрингом РСХБ.
+- `from ods_alpha.scd1_agreements a join ods_alpha.scd1_companies c on c.n_cmp = a.n_cmp_client` — договоры и карточки клиентов.
+- `where a.acq_class = 'SA'` — любые договоры торгового эквайринга, не только те, по которым были операции в периоде.
+- `and coalesce(a.ods_deleted_flg, '0') <> '1'` — договор не удалён.
+- `and c.c_inn in (select inn from sandbox_ai.tmp_shestopalov_pt_trx)` — только клиенты из операций.
+- `group by c.c_inn` — одна строка на ИНН.
+- `)` — конец подзапроса.
+
+#### Итоговая выборка
+
+```sql
+select
+  agr.inn,
+  max(cft.okved) as okved,
+  max(cft.okopf) as okopf,
+  max(cft.region) as region,
+  max(cft.filial) as filial,
+  max(cft.ogrn) as ogrn,
+  max(agr.c_jur_address) as jur_address,
+  max(zo.ssp_ocrm) as ssp_ocrm,
+  case max(zo.ssp_ocrm)
+    when 'ДМ' then 'Мелкий'
+    when 'ДМСБ' then 'Средний'
+    when 'ДКБ' then 'Крупный'
+    else 'нет ЗО'
+  end as business_size,
+  max(fs.date_acquiring) as date_acquiring,
+  min(agr.d_valid_from) as date_agr_current
+from agr
+left join cft
+  on cft.agr_id = agr.abs_agr_id
+left join zo
+  on zo.inn = agr.inn
+left join first_sa fs
+  on fs.inn = agr.inn
+group by agr.inn
+""")
+```
+
+- `select agr.inn,` — ИНН клиента.
+- `max(cft.okved) as okved,` и следующие `max(...)` — у клиента может быть несколько договоров, а нужна одна строка на ИНН. `max` выбирает одно непустое значение из всех договоров клиента. Обычно у всех договоров атрибуты одинаковые, потому что карточка клиента одна.
+- `max(cft.okopf) as okopf, max(cft.region) as region, max(cft.filial) as filial, max(cft.ogrn) as ogrn,` — форма, регион регистрации, филиал, ОГРН.
+- `max(agr.c_jur_address) as jur_address,` — юридический адрес.
+- `max(zo.ssp_ocrm) as ssp_ocrm,` — зона ответственности.
+- `case max(zo.ssp_ocrm) when 'ДМ' then 'Мелкий' when 'ДМСБ' then 'Средний' when 'ДКБ' then 'Крупный' else 'нет ЗО' end as business_size,` — размер бизнеса по зоне ответственности. Всё остальное, включая пустую зону, — `нет ЗО`.
+- `max(fs.date_acquiring) as date_acquiring,` — дата первого договора эквайринга клиента.
+- `min(agr.d_valid_from) as date_agr_current` — самая ранняя дата начала договоров, по которым были операции в периоде.
+- `from agr` — основа — договоры клиентов из операций.
+- `left join cft on cft.agr_id = agr.abs_agr_id` — атрибуты из ЦФТ по номеру договора в ЦФТ.
+- `left join zo on zo.inn = agr.inn` — зона ответственности по ИНН.
+- `left join first_sa fs on fs.inn = agr.inn` — дата подключения по ИНН.
+- `group by agr.inn` — одна строка на ИНН.
+- `""")` — конец текста запроса.
+
+### Ячейка 4. Проверка
+
+```sql
+select count(*) as clients,
+       count(distinct inn) as unique_inn,
+       sum(case when okved is null then 1 else 0 end) as no_okved,
+       sum(case when ssp_ocrm is null then 1 else 0 end) as no_zo
+from sandbox_ai.tmp_shestopalov_pt_client
+```
+
+- `count(*) as clients,` — сколько строк.
+- `count(distinct inn) as unique_inn,` — сколько разных ИНН. Должно совпасть с `clients`.
+- `sum(case when okved is null then 1 else 0 end) as no_okved,` — у скольких клиентов не нашёлся ОКВЭД.
+- `sum(case when ssp_ocrm is null then 1 else 0 end) as no_zo` — у скольких нет зоны ответственности.
+- `from sandbox_ai.tmp_shestopalov_pt_client` — из собранной таблицы клиентов.
+
+Результат запуска: 5656 клиентов, все ИНН уникальны (совпадает с проверкой `09`: 4970 ИНН с одной точкой и 686 с несколькими). Без ОКВЭД — 14 (0,25%), без зоны ответственности — 22 (0,4%): у их точек в профиле будет `не заполнен` и `нет ЗО`.
+
+```sql
+select business_size, count(*) as clients
+from sandbox_ai.tmp_shestopalov_pt_client
+group by business_size
+order by clients desc
+```
+
+- `select business_size, count(*) as clients` — размер бизнеса и сколько клиентов такого размера.
+- `from sandbox_ai.tmp_shestopalov_pt_client` — из таблицы клиентов.
+- `group by business_size` — одна строка на размер.
+- `order by clients desc` — сначала самый частый размер.
+
+По этой таблице видно, сколько клиентов попадёт в каждую группу разреза «MCC + размер бизнеса». Результат запуска: Мелкий — 4617, Средний — 903, Крупный — 107, нет ЗО — 29. `нет ЗО` больше, чем `no_zo` (22): к 22 клиентам без записи в OCRM добавляются 7 с зоной, которая не переводится в размер, — агробизнес (`ДРПА`) или «не подлежит сегментации».
+
+`region` — код региона по ОКАТО, а не автомобильный код: 28 — Тверская область, 50 — Новосибирская, 24 — Ивановская, 04 — Красноярский край, 93 — Тыва.
+
+```sql
+select *
+from sandbox_ai.tmp_shestopalov_pt_client
+limit 20
+```
+
+- `select *` — все поля таблицы.
+- `limit 20` — первые 20 строк. Ограничение стоит в самом запросе, чтобы в тетрадку не загружалась вся таблица. Строки без сортировки — какие Impala отдаст первыми; это обзор, как выглядят данные.
+
+### Вопросы, которые могут задать
+
+**В чём разница между `02` и `03`?** `02` — атрибуты точки: MCC, адрес, регион точки. `03` — атрибуты клиента-юрлица: ОКВЭД, размер, регион регистрации. У клиента может быть несколько точек; атрибуты клиента у них общие.
+
+**Почему регион есть и в `02`, и в `03`?** Регион точки — где она стоит. Регион клиента — где он зарегистрирован. У сети из другого региона они расходятся; для сравнения точек, например по ночным операциям, важен регион точки.
+
+**Почему нет даты прихода клиента в банк?** Пробовали брать самую раннюю карточку клиента в OCRM, но у 1217 клиентов она создана 23.06.2016 (первичная загрузка OCRM), ещё у ~390 — 14–24.01.2025 (тоже массовая загрузка): это даты загрузки, а не прихода в банк. Надёжный источник уточняется у коллег; пока поле не добавлено.
+
+**Почему ОКВЭД одинаковый у всех точек клиента?** ОКВЭД — атрибут юрлица, а не точки. Поэтому для группы точки основной признак — MCC, у каждой точки свой.
+
+## 4. acq_retl_04_terminal — терминалы
+
+### Зачем
+
+Собирает таблицу `sandbox_ai.tmp_shestopalov_pt_terminal`: одна строка — один терминал, через который были операции. Для каждого терминала — модель устройства и даты установки и снятия: по ним можно смотреть операции в разрезе устройств и видеть, что терминал работал после даты снятия.
+
+Источники: справочник терминалов `ods_alpha.scd1_pos_terminals` (даты) и справочник устройств `dwh.bmrt_bm_det_device` (модель).
+
+### Ячейка 3. Сборка таблицы
+
+```python
+with imp:
+    imp.execute("drop table if exists sandbox_ai.tmp_shestopalov_pt_terminal")
+    imp.execute("""
+create table sandbox_ai.tmp_shestopalov_pt_terminal as
+```
+
+- `with imp:` — открываем соединение.
+- `imp.execute("drop table if exists ...")` — удаляем прошлую версию таблицы терминалов.
+- `create table sandbox_ai.tmp_shestopalov_pt_terminal as` — создаём таблицу из результата запроса ниже.
+
+#### Подзапрос `terminal` — последняя запись терминала
+
+```sql
+with terminal as (
+  select
+    t.c_nter, t.d_ter_install, t.d_ter_close,
+    row_number() over (partition by t.c_nter order by t.d_ter_install desc nulls last) as rn
+  from ods_alpha.scd1_pos_terminals t
+  where t.c_nter in (select id_pos_terminal from sandbox_ai.tmp_shestopalov_pt_trx)
+    and coalesce(t.ods_deleted_flg, '0') <> '1'
+),
+```
+
+- `with terminal as (` — подзапрос `terminal`.
+- `select t.c_nter, t.d_ter_install, t.d_ter_close,` — номер терминала, дата установки, дата снятия.
+- `row_number() over (partition by t.c_nter order by t.d_ter_install desc nulls last) as rn` — у одного терминала может быть несколько записей, например его переустанавливали. Нумеруем записи внутри терминала от самой поздней установки к ранней; `nulls last` — записи без даты установки в конец. Дальше возьмём `rn = 1` — последнюю установку.
+- `from ods_alpha.scd1_pos_terminals t` — справочник терминалов, псевдоним `t`.
+- `where t.c_nter in (select id_pos_terminal from sandbox_ai.tmp_shestopalov_pt_trx)` — только терминалы, через которые были наши операции.
+- `and coalesce(t.ods_deleted_flg, '0') <> '1'` — запись не удалена.
+- `),` — конец подзапроса.
+
+#### Подзапрос `device` — справочник устройств с очищенными номерами
+
+```sql
+device as (
+  select
+    regexp_replace(upper(trim(cast(id_device as string))), '^0+', '') as id_key,
+    regexp_replace(upper(trim(cast(code_device as string))), '^0+', '') as code_key,
+    model_device
+  from dwh.bmrt_bm_det_device
+  where lower(trim(model_device)) not in ('', 'none', 'nan', 'null', '<null>', 'nat')
+),
+```
+
+- `device as (` — подзапрос `device`.
+- `regexp_replace(upper(trim(cast(id_device as string))), '^0+', '') as id_key,` — номер устройства, приведённый к единому виду. Читается изнутри наружу: `cast(... as string)` — в строку; `trim` — убрать пробелы по краям; `upper` — в верхний регистр; `regexp_replace(..., '^0+', '')` — убрать нули в начале (`^` — начало строки, `0+` — один или несколько нулей). Так `00012ab ` и `12AB` дадут одинаковый ключ `12AB`. В справочнике устройств и в справочнике терминалов номера записаны по-разному, без очистки они не совпадут.
+- `regexp_replace(upper(trim(cast(code_device as string))), '^0+', '') as code_key,` — то же для второго номера устройства `code_device`.
+- `model_device` — модель устройства.
+- `from dwh.bmrt_bm_det_device` — справочник устройств.
+- `where lower(trim(model_device)) not in ('', 'none', 'nan', 'null', '<null>', 'nat')` — отбрасываем записи, где вместо модели пусто или записано слово-заглушка: `none`, `null` и т.п. `lower` — в строчные буквы, чтобы `NULL` и `null` отсеялись одинаково.
+- `),` — конец подзапроса.
+
+#### Подзапросы `by_id` и `by_code` — одна модель на номер
+
+```sql
+by_id as (
+  select id_key, max(model_device) as model_device from device group by id_key
+),
+by_code as (
+  select code_key, max(model_device) as model_device from device group by code_key
+)
+```
+
+- `by_id as (select id_key, max(model_device) as model_device from device group by id_key),` — одна строка на номер `id_key` с моделью. Если на один номер в справочнике несколько записей, `max` берёт одну модель, чтобы при соединении строки терминала не размножились.
+- `by_code as (... group by code_key)` — то же по номеру `code_key`.
+
+#### Итоговая выборка
+
+```sql
+select
+  t.c_nter as id_pos_terminal,
+  coalesce(i.model_device, c.model_device) as version,
+  t.d_ter_install as date_on,
+  t.d_ter_close as date_off
+from terminal t
+left join by_id i
+  on i.id_key = regexp_replace(upper(trim(t.c_nter)), '^0+', '')
+left join by_code c
+  on c.code_key = regexp_replace(upper(trim(t.c_nter)), '^0+', '')
+where t.rn = 1
+""")
+```
+
+- `t.c_nter as id_pos_terminal,` — номер терминала, называем так же, как в таблице операций.
+- `coalesce(i.model_device, c.model_device) as version,` — модель: сначала найденная по `id_device`; если там пусто, по `code_device`. `coalesce` возвращает первое непустое значение.
+- `t.d_ter_install as date_on, t.d_ter_close as date_off` — даты установки и снятия.
+- `from terminal t` — основа — терминалы из операций.
+- `left join by_id i on i.id_key = regexp_replace(upper(trim(t.c_nter)), '^0+', '')` — ищем модель по `id_device`. Номер терминала очищаем тем же способом, что и номера устройств, иначе ключи не совпадут.
+- `left join by_code c on c.code_key = ...` — ищем модель по `code_device`.
+- `where t.rn = 1` — только последняя запись терминала.
+- `""")` — конец текста запроса.
+
+### Ячейка 4. Проверка
+
+```sql
+select count(*) as terminals,
+       count(distinct id_pos_terminal) as unique_terminals,
+       sum(case when version is null then 1 else 0 end) as no_model
+from sandbox_ai.tmp_shestopalov_pt_terminal
+```
+
+- `count(*) as terminals,` — сколько строк.
+- `count(distinct id_pos_terminal) as unique_terminals,` — сколько разных терминалов. Должно совпасть с `terminals`.
+- `sum(case when version is null then 1 else 0 end) as no_model` — у скольких терминалов не нашлась модель.
+- `from sandbox_ai.tmp_shestopalov_pt_terminal` — из собранной таблицы.
+
+Результат запуска: 9698 терминалов, все уникальны, модель найдена у всех.
+
+```sql
+select version, count(*) as terminals
+from sandbox_ai.tmp_shestopalov_pt_terminal
+group by version
+order by terminals desc
+limit 15
+```
+
+- `select version, count(*) as terminals` — модель и сколько терминалов этой модели.
+- `group by version` — одна строка на модель.
+- `order by terminals desc` — сначала самые распространённые.
+- `limit 15` — топ-15 моделей.
+
+Результат запуска: чаще всего PAX S300 (2407), D230 (1913 + 836 в другой комплектации), aQsi-5Ф (1220), PAX S80 (1086). Это смесь пин-пэдов, которые подключаются к кассе магазина (PAX S300, Ingenico IPP320), автономных POS-терминалов и смарт-касс со встроенным эквайрингом (aQsi).
+
+```sql
+select *
+from sandbox_ai.tmp_shestopalov_pt_terminal
+limit 20
+```
+
+- `select * ... limit 20` — все поля, первые 20 строк: как выглядят данные терминалов.
+
+### Вопросы, которые могут задать
+
+**Зачем чистить номера?** Справочник терминалов и справочник устройств ведут разные системы: где-то номер с ведущими нулями, где-то с пробелом или в нижнем регистре. Без очистки часть терминалов осталась бы без модели.
+
+**Почему два способа поиска модели?** В справочнике устройств номер терминала может лежать в `id_device` или в `code_device`. Сначала ищем по первому, недостающее добираем по второму.
+
+**Что будет с терминалом, которого нет в справочнике терминалов?** Его не будет в этой таблице, а у его операций в витрине поля терминала останутся пустыми. Сами операции не теряются: в `05` терминал присоединяется через `left join`.
+
+## 5. acq_retl_05_mart — витрина
+
+### Зачем
+
+Собирает итоговую витрину `sandbox_ai.tmp_shestopalov_pt_mart`: одна строка — одна операция, к которой подписаны атрибуты точки, клиента и терминала. На этой таблице строится профиль точек в `acq_retl_06_profile`. Своих расчётов в тетрадке почти нет: соединение четырёх таблиц и флаг `mcc_mismatch`.
+
+### Ячейка 3. Сборка витрины
+
+```python
+with imp:
+    imp.execute("drop table if exists sandbox_ai.tmp_shestopalov_pt_mart")
+    imp.execute("""
+create table sandbox_ai.tmp_shestopalov_pt_mart as
+select
+```
+
+- `with imp:` — открываем соединение.
+- `imp.execute("drop table if exists ...")` — удаляем прошлую версию витрины.
+- `create table sandbox_ai.tmp_shestopalov_pt_mart as` — создаём витрину из результата запроса.
+- `select` — дальше список полей. Буква перед точкой показывает, из какой таблицы поле: `f` — операции, `o` — точка, `c` — клиент, `t` — терминал.
+
+#### Поля операции
+
+```sql
+  f.inn,
+  f.retl_id,
+  f.id_pos_terminal,
+  f.n_agr,
+  f.transaction_id,
+  f.date_t,
+  f.sum_t,
+  f.status,
+  f.mcc_check,
+```
+
+- `f.inn, f.retl_id, f.id_pos_terminal, f.n_agr,` — ИНН клиента, номер точки, номер терминала, номер договора.
+- `f.transaction_id, f.date_t, f.sum_t, f.status, f.mcc_check,` — номер операции, дата и время, сумма, статус (`R` — отказ), MCC из чека. Все — из `acq_retl_01_trx`.
+
+#### Поля точки и флаг расхождения MCC
+
+```sql
+  o.mcc_period,
+  o.mcc_outlet,
+  case when f.mcc_check <> o.mcc_outlet then 1 else 0 end as mcc_mismatch,
+  f.card_bin,
+  f.mrc_city,
+  o.outlet_name,
+  o.outlet_address,
+  o.mcc_profile,
+  o.owner_inn,
+  o.owner_match,
+  o.mcc_changed,
+  o.region_outlet,
+```
+
+- `o.mcc_period,` — MCC точки за период, самый частый в чеках. По нему точка попадает в группу.
+- `o.mcc_outlet,` — текущий MCC точки в справочнике.
+- `case when f.mcc_check <> o.mcc_outlet then 1 else 0 end as mcc_mismatch,` — 1, если MCC в чеке этой операции не равен текущему MCC точки. Например, у сети, которую перекодировали 12 августа, все операции с 1 по 12 августа получат `mcc_mismatch = 1`.
+- `f.card_bin, f.mrc_city,` — BIN карты и город точки из операции.
+- `o.outlet_name, o.outlet_address, o.mcc_profile,` — название, адрес и профиль точки.
+- `o.owner_inn, o.owner_match,` — ИНН владельца точки по справочнику и признак совпадения с клиентом договора.
+- `o.mcc_changed,` — точке меняли MCC.
+- `o.region_outlet,` — регион точки.
+
+#### Поля клиента
+
+```sql
+  c.okved,
+  c.okopf,
+  c.region,
+  c.filial,
+  c.ogrn,
+  c.jur_address,
+  c.ssp_ocrm,
+  c.business_size,
+  c.date_acquiring,
+  c.date_agr_current,
+```
+
+- `c.okved, c.okopf, c.region, c.filial, c.ogrn, c.jur_address,` — ОКВЭД, форма, регион регистрации клиента, филиал, ОГРН, юридический адрес.
+- `c.ssp_ocrm, c.business_size,` — зона ответственности и размер бизнеса.
+- `c.date_acquiring, c.date_agr_current,` — дата первого договора эквайринга и самая ранняя дата договоров из операций. Все — из `acq_retl_03_client`.
+
+#### Поля терминала
+
+```sql
+  t.version,
+  t.date_on,
+  t.date_off
+```
+
+- `t.version, t.date_on, t.date_off` — модель устройства, даты установки и снятия терминала из `acq_retl_04_terminal`. После последнего поля запятой нет.
+
+#### Соединение таблиц
+
+```sql
+from sandbox_ai.tmp_shestopalov_pt_trx f
+left join sandbox_ai.tmp_shestopalov_pt_outlet o
+  on o.retl_id = f.retl_id
+left join sandbox_ai.tmp_shestopalov_pt_client c
+  on c.inn = f.inn
+left join sandbox_ai.tmp_shestopalov_pt_terminal t
+  on t.id_pos_terminal = f.id_pos_terminal
+""")
+```
+
+- `from sandbox_ai.tmp_shestopalov_pt_trx f` — основа — таблица операций, псевдоним `f`.
+- `left join sandbox_ai.tmp_shestopalov_pt_outlet o on o.retl_id = f.retl_id` — присоединяем точку по номеру точки.
+- `left join sandbox_ai.tmp_shestopalov_pt_client c on c.inn = f.inn` — присоединяем клиента по ИНН.
+- `left join sandbox_ai.tmp_shestopalov_pt_terminal t on t.id_pos_terminal = f.id_pos_terminal` — присоединяем терминал по номеру терминала.
+- Все соединения `left join`: операция остаётся в витрине, даже если для неё не нашлась точка, клиент или терминал, — тогда соответствующие поля пустые. В каждой присоединяемой таблице одна строка на ключ, поэтому операции не размножаются.
+- `""")` — конец текста запроса.
+
+### Ячейка 4. Проверка
+
+```python
+import pandas as pd
+
+pd.set_option("display.max_columns", None)
+```
+
+- `import pandas as pd` — подключаем pandas.
+- `pd.set_option("display.max_columns", None)` — показывать все колонки таблицы. В витрине их больше 30, а по умолчанию pandas прячет середину за `...`.
+
+```sql
+select f.fact_rows, m.mart_rows
+from (select count(*) as fact_rows from sandbox_ai.tmp_shestopalov_pt_trx) f
+cross join (select count(*) as mart_rows from sandbox_ai.tmp_shestopalov_pt_mart) m
+```
+
+- `select f.fact_rows, m.mart_rows` — два числа рядом: строк в таблице операций и строк в витрине.
+- `from (select count(*) as fact_rows from sandbox_ai.tmp_shestopalov_pt_trx) f` — вложенный запрос: число строк в операциях, псевдоним `f`.
+- `cross join (select count(*) as mart_rows from sandbox_ai.tmp_shestopalov_pt_mart) m` — второй вложенный запрос: число строк в витрине. `cross join` ставит строки рядом без условия; у каждого запроса одна строка, поэтому в результате тоже одна.
+
+Как читать результат: числа должны совпасть. Меньше — операции потерялись, больше — какое-то соединение размножило строки. Результат запуска: 22 354 479 и 22 354 479 — совпадает.
+
+```sql
+select substr(cast(date_t as string), 1, 7) as month,
+       count(*) as trx_cnt,
+       count(distinct retl_id) as outlets,
+       sum(sum_t) as turnover,
+       avg(case when status <> 'R' then 1 else 0 end) as success_share,
+       avg(mcc_mismatch) as mcc_mismatch_share
+from sandbox_ai.tmp_shestopalov_pt_mart
+group by 1
+order by 1
+```
+
+- `substr(cast(date_t as string), 1, 7) as month,` — год и месяц операции, например `2026-08`.
+- `count(*) as trx_cnt,` — операций в месяце.
+- `count(distinct retl_id) as outlets,` — сколько точек работало в месяце.
+- `sum(sum_t) as turnover,` — сумма операций, включая отказы.
+- `avg(case when status <> 'R' then 1 else 0 end) as success_share,` — доля успешных операций: среднее от единиц (успех) и нулей (отказ).
+- `avg(mcc_mismatch) as mcc_mismatch_share` — доля операций, у которых MCC в чеке не равен текущему MCC точки.
+- `group by 1 order by 1` — по месяцам, по порядку.
+
+Чего ждать: число операций и точек по месяцам близкое; `mcc_mismatch_share` выше в августе — в нём операции сети до смены кода 12 августа.
+
+```sql
+select *
+from sandbox_ai.tmp_shestopalov_pt_mart
+limit 20
+```
+
+- `select * ... limit 20` — все поля витрины, первые 20 строк: как выглядит операция со всеми атрибутами.
+
+### Вопросы, которые могут задать
+
+**Зачем отдельная витрина, если всё есть в четырёх таблицах?** Чтобы профиль и анализ читали одну таблицу и не повторяли соединения в каждом запросе.
+
+**Почему `mcc_mismatch` сравнивает с текущим MCC, а не с `mcc_period`?** Флаг показывает, что код в чеке отличается от того, что сейчас записано у точки в справочнике. У точек, которым меняли MCC, такие операции ожидаемы — это след смены кода. Поэтому рядом лежит `mcc_changed`: расхождения у точки с `mcc_changed = 1` сами по себе не подозрительны.
+
+## 6. acq_retl_06_profile — профиль точки
+
+### Зачем
+
+Собирает таблицу `sandbox_ai.tmp_shestopalov_pt_profile`: одна строка — одна торговая точка, в ней показатели её операций за период и признаки, по которым точка попадает в группы для сравнения. Это вход для анализа: на профиле строятся сравнения точки с похожими точками и поиск подозрительных.
+
+Источники — наши таблицы: витрина `tmp_shestopalov_pt_mart` (операции), точки `tmp_shestopalov_pt_outlet`, клиенты `tmp_shestopalov_pt_client`.
+
+### Ячейка 3. Сборка профиля
+
+```python
+with imp:
+    imp.execute("drop table if exists sandbox_ai.tmp_shestopalov_pt_profile")
+    imp.execute("""
+create table sandbox_ai.tmp_shestopalov_pt_profile as
+```
+
+- `with imp:` — открываем соединение.
+- `imp.execute("drop table if exists ...")` — удаляем прошлую версию профиля.
+- `create table sandbox_ai.tmp_shestopalov_pt_profile as` — создаём профиль из результата запроса.
+
+#### Подзапрос `trx` — операции с подготовленными полями
+
+```sql
+with trx as (
+  select
+    retl_id,
+    sum_t,
+    date_t,
+    card_bin,
+    mcc_check,
+    mcc_mismatch,
+    case when status <> 'R' then 1 else 0 end as is_success,
+    unix_timestamp(date_t)
+      - unix_timestamp(lag(date_t) over (partition by retl_id order by date_t, transaction_id)) as time_diff_sec
+  from sandbox_ai.tmp_shestopalov_pt_mart
+),
+```
+
+- `with trx as (` — подзапрос `trx`: каждая операция с полями, которые нужны для показателей.
+- `retl_id, sum_t, date_t, card_bin, mcc_check, mcc_mismatch,` — точка, сумма, дата и время, BIN карты, MCC в чеке, флаг расхождения MCC.
+- `case when status <> 'R' then 1 else 0 end as is_success,` — 1 для успешной операции, 0 для отказа. Среднее от этого поля — доля успешных.
+- `unix_timestamp(date_t)` — дата-время операции в секундах от 1970 года. Так время можно вычитать.
+- `- unix_timestamp(lag(date_t) over (partition by retl_id order by date_t, transaction_id)) as time_diff_sec` — минус время предыдущей операции этой же точки. `lag(date_t)` — значение `date_t` из предыдущей строки; `partition by retl_id` — предыдущая строка ищется только среди операций той же точки; `order by date_t, transaction_id` — операции упорядочены по времени, при одинаковом времени — по номеру. Результат — сколько секунд прошло с предыдущей операции точки. У первой операции точки предыдущей нет, поле пустое.
+- `from sandbox_ai.tmp_shestopalov_pt_mart` — из витрины.
+- `),` — конец подзапроса.
+
+#### Подзапрос `agg` — показатели операций точки
+
+```sql
+agg as (
+  select
+    retl_id,
+    count(*) as tx_count,
+    sum(sum_t) as turnover,
+    avg(sum_t) as avg_amount,
+    min(sum_t) as min_amount,
+    max(sum_t) as max_amount,
+    appx_median(sum_t) as median_amount,
+    stddev_samp(sum_t) as std_amount,
+    variance_samp(sum_t) as var_amount,
+    avg(time_diff_sec) as avg_interval,
+    appx_median(time_diff_sec) as median_interval,
+    avg(is_success) as success_rate,
+    count(distinct to_date(date_t)) as active_days,
+    count(distinct card_bin) as unique_bins,
+    avg(mcc_mismatch) as mcc_mismatch_share
+  from trx
+  group by retl_id
+),
+```
+
+- `agg as (select retl_id,` — подзапрос `agg`, одна строка на точку.
+- `count(*) as tx_count,` — число операций, включая отказы.
+- `sum(sum_t) as turnover,` — сумма всех операций.
+- `avg(sum_t) as avg_amount,` — средняя сумма операции.
+- `min(sum_t) as min_amount,` — минимальная сумма. Часто 1 ₽: проверочные операции терминала или карты.
+- `max(sum_t) as max_amount,` — максимальная сумма.
+- `appx_median(sum_t) as median_amount,` — медиана: половина операций меньше этой суммы, половина больше. Меньше зависит от единичных крупных чеков, чем среднее. `appx_` — Impala считает медиану приближённо: точная медиана на десятках миллионов строк требует сортировки всех сумм, а приближённая отличается от неё незначительно.
+- `stddev_samp(sum_t) as std_amount,` — стандартное отклонение сумм: насколько суммы разбросаны вокруг среднего. У магазина с одинаковыми чеками маленькое, у точки с чеками от 10 ₽ до 50 000 ₽ — большое.
+- `variance_samp(sum_t) as var_amount,` — дисперсия: квадрат стандартного отклонения. Добавлена по запросу продукта.
+- `avg(time_diff_sec) as avg_interval,` — средний интервал между операциями, в секундах. Пустое поле у первой операции точки в среднее не входит.
+- `appx_median(time_diff_sec) as median_interval,` — медианный интервал: типичная пауза между покупками, без влияния ночных перерывов и выходных.
+- `avg(is_success) as success_rate,` — доля успешных операций.
+- `count(distinct to_date(date_t)) as active_days,` — в скольких разных днях были операции. `to_date` отбрасывает время, оставляя дату.
+- `count(distinct card_bin) as unique_bins,` — сколько разных BIN карт: грубая оценка разнообразия покупателей и банков-эмитентов.
+- `avg(mcc_mismatch) as mcc_mismatch_share` — доля операций, где MCC в чеке не равен текущему MCC точки.
+- `from trx group by retl_id` — из подзапроса `trx`, одна строка на точку.
+
+Все суммовые показатели считаются по всем операциям, включая отказы. Считать ли их только по успешным — вопрос к обсуждению с коллегами.
+
+#### Подзапрос `codes` — все MCC из чеков точки
+
+```sql
+codes as (
+  select retl_id, group_concat(distinct cast(mcc_check as string), ',') as mcc_trx_codes
+  from trx
+  group by retl_id
+),
+```
+
+- `select retl_id, group_concat(distinct cast(mcc_check as string), ',') as mcc_trx_codes` — все разные MCC из чеков точки через запятую, например `5411,5499`. `distinct` — каждый код один раз; `cast(... as string)` — склеивать можно только строки.
+- `from trx group by retl_id` — одна строка на точку.
+
+#### Подзапрос `attr` — признаки точки и клиента
+
+```sql
+attr as (
+  select
+    o.retl_id,
+    o.inn,
+    coalesce(cast(o.mcc_period as string), 'не заполнен') as mcc_code,
+    cast(o.mcc_outlet as string) as mcc_outlet,
+    o.mcc_changed,
+    coalesce(o.region_outlet, 'не заполнен') as region,
+    case when o.region_outlet in ('04', '45') then o.region_outlet else 'прочие' end as region_group,
+    c.region as region_client,
+    coalesce(c.business_size, 'нет ЗО') as business_size,
+    coalesce(c.okved, 'не заполнен') as okved,
+    coalesce(substring(c.okved, 1, 2), 'не заполнен') as okved_class,
+    coalesce(c.okopf, 'НЕИЗВЕСТНО') as okopf,
+    c.date_acquiring
+  from sandbox_ai.tmp_shestopalov_pt_outlet o
+  left join sandbox_ai.tmp_shestopalov_pt_client c
+    on c.inn = o.inn
+)
+```
+
+- `attr as (select o.retl_id, o.inn,` — подзапрос `attr`: номер точки и ИНН из таблицы точек.
+- `coalesce(cast(o.mcc_period as string), 'не заполнен') as mcc_code,` — MCC точки для групп — самый частый в успешных чеках. `cast(... as string)` — переводим в строку, чтобы ниже склеить с регионом. `coalesce(..., 'не заполнен')` — если у точки не было успешных операций и MCC пустой, пишем `не заполнен`: такие точки попадут в отдельную группу, а не пропадут.
+- `cast(o.mcc_outlet as string) as mcc_outlet,` — текущий MCC из справочника, строкой.
+- `o.mcc_changed,` — флаг смены MCC.
+- `coalesce(o.region_outlet, 'не заполнен') as region,` — регион точки.
+- `case when o.region_outlet in ('04', '45') then o.region_outlet else 'прочие' end as region_group,` — группа региона для сравнения: 04 Красноярский край и 45 Москва отдельно, остальные вместе — «прочие». В остальных регионах точек одного MCC слишком мало для отдельной группы.
+- `c.region as region_client,` — регион регистрации клиента, для сравнения с регионом точки.
+- `coalesce(c.business_size, 'нет ЗО') as business_size,` — размер бизнеса; пустой — `нет ЗО`.
+- `coalesce(c.okved, 'не заполнен') as okved,` — ОКВЭД клиента.
+- `coalesce(substring(c.okved, 1, 2), 'не заполнен') as okved_class,` — первые 2 цифры ОКВЭД: укрупнённый вид деятельности, например 47 — розничная торговля.
+- `coalesce(c.okopf, 'НЕИЗВЕСТНО') as okopf,` — форма собственности.
+- `c.date_acquiring` — дата первого договора эквайринга клиента.
+- `from sandbox_ai.tmp_shestopalov_pt_outlet o left join sandbox_ai.tmp_shestopalov_pt_client c on c.inn = o.inn` — к точке присоединяем её клиента по ИНН; `left join` — точка остаётся, даже если клиента нет.
+
+#### Итоговая выборка
+
+```sql
+select
+  t.retl_id,
+  t.inn,
+  a.tx_count,
+  a.turnover,
+  a.avg_amount,
+  a.min_amount,
+  a.max_amount,
+  a.median_amount,
+  a.std_amount,
+  a.var_amount,
+  a.avg_interval,
+  a.median_interval,
+  a.success_rate,
+  a.active_days,
+  a.unique_bins,
+  a.mcc_mismatch_share,
+  k.mcc_trx_codes,
+  t.mcc_code,
+  t.mcc_outlet,
+  t.mcc_changed,
+  t.region,
+  t.region_group,
+  t.region_client,
+  t.business_size,
+  t.okved,
+  t.okved_class,
+  t.okopf,
+  t.date_acquiring,
+  concat(t.mcc_code, ' | ', t.region_group) as slice_mcc_region,
+  concat(t.mcc_code, ' | ', t.business_size) as slice_mcc_size
+from agg a
+join attr t
+  on t.retl_id = a.retl_id
+left join codes k
+  on k.retl_id = a.retl_id
+""")
+```
+
+- `t.retl_id, t.inn,` — точка и клиент.
+- `a.tx_count ... a.mcc_mismatch_share,` — показатели операций из `agg`.
+- `k.mcc_trx_codes,` — все MCC из чеков.
+- `t.mcc_code ... t.date_acquiring,` — признаки точки и клиента из `attr`.
+- `concat(t.mcc_code, ' | ', t.region_group) as slice_mcc_region,` — группа для сравнения «MCC + регион», например `5411 | прочие`. `concat` склеивает строки.
+- `concat(t.mcc_code, ' | ', t.business_size) as slice_mcc_size` — группа «MCC + размер бизнеса», например `5814 | Мелкий`.
+- `from agg a join attr t on t.retl_id = a.retl_id` — показатели и признаки соединяем по точке. `join`, а не `left join`: в профиль попадают точки, у которых есть и операции, и запись в таблице точек, — это все точки из операций.
+- `left join codes k on k.retl_id = a.retl_id` — присоединяем список MCC.
+- `""")` — конец текста запроса.
+
+### Ячейка 4. Проверка
+
+```python
+import pandas as pd
+
+pd.set_option("display.max_columns", None)
+```
+
+- `import pandas as pd` — подключаем pandas.
+- `pd.set_option("display.max_columns", None)` — показывать все колонки, в профиле их 30.
+
+```sql
+select count(*) as outlets,
+       count(distinct retl_id) as unique_outlets,
+       sum(case when mcc_code = 'не заполнен' then 1 else 0 end) as no_mcc,
+       sum(case when region = 'не заполнен' then 1 else 0 end) as no_region,
+       sum(case when region <> region_client then 1 else 0 end) as region_differs,
+       sum(mcc_changed) as mcc_changed
+from sandbox_ai.tmp_shestopalov_pt_profile
+```
+
+- `count(*) as outlets, count(distinct retl_id) as unique_outlets,` — строк и разных точек, должны совпасть.
+- `sum(case when mcc_code = 'не заполнен' ...) as no_mcc,` — точки без MCC: без единой успешной операции.
+- `sum(case when region = 'не заполнен' ...) as no_region,` — точки без региона.
+- `sum(case when region <> region_client ...) as region_differs,` — точки, у которых регион точки не равен региону регистрации клиента.
+- `sum(mcc_changed) as mcc_changed` — точки, которым меняли MCC.
+
+Результат запуска: 7482 точки, все уникальны. Без MCC — 163 (только отказы за период), без региона — 0, регион точки отличается от региона клиента у 529 (сети и клиенты, торгующие не там, где зарегистрированы), MCC меняли у 44.
+
+```sql
+select *
+from sandbox_ai.tmp_shestopalov_pt_profile
+limit 20
+```
+
+- `select * ... limit 20` — все поля профиля, первые 20 точек.
+
+### Вопросы, которые могут задать
+
+**Почему медиана приближённая?** Точная медиана требует отсортировать все суммы каждой точки. `appx_median` в Impala быстрее и на наших объёмах отличается от точной незначительно.
+
+**Почему интервалы в секундах и что с ночными перерывами?** Секунды — результат вычитания дат через `unix_timestamp`. Средний интервал сильно растягивают ночи и выходные, поэтому рядом есть медианный: он показывает типичную паузу между покупками в рабочее время.
+
+**Почему `min_amount` часто 1 ₽?** Минимум считается по всем операциям, включая отказы и проверочные операции терминала. Если нужен минимальный реальный чек, считать надо по успешным операциям.
+
+**Почему группа региона только 04, 45 и «прочие»?** Чтобы группы были достаточно большими для сравнения. В отдельном регионе точек одного MCC часто единицы — норму по ним не построить.
+
+**Почему `var_amount`, если есть `std_amount`?** Дисперсия — квадрат стандартного отклонения, новой информации не несёт. Добавлена по запросу продукта.
