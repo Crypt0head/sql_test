@@ -11,19 +11,20 @@
 
 Таблица `sandbox_ai.tmp_shestopalov_pt_trx`, одна строка — одна операция.
 
-| Поле | Что означает |
-|---|---|
-| `inn` | ИНН клиента по договору эквайринга операции |
-| `retl_id` | Номер торговой точки |
-| `id_pos_terminal` | Номер терминала |
-| `n_agr` | Номер договора эквайринга |
-| `transaction_id` | Номер операции |
-| `date_t` | Дата и время операции |
-| `sum_t` | Сумма операции |
-| `status` | Статус операции, `R` — отказ |
-| `mcc_check` | MCC в чеке операции |
-| `card_bin` | BIN карты покупателя |
-| `mrc_city` | Город точки из операции |
+<table align="left">
+<tr><th style="text-align:left">Поле</th><th style="text-align:left">Что означает</th></tr>
+<tr><td style="text-align:left"><code>inn</code></td><td style="text-align:left">ИНН клиента по договору эквайринга операции</td></tr>
+<tr><td style="text-align:left"><code>retl_id</code></td><td style="text-align:left">Номер торговой точки</td></tr>
+<tr><td style="text-align:left"><code>id_pos_terminal</code></td><td style="text-align:left">Номер терминала</td></tr>
+<tr><td style="text-align:left"><code>n_agr</code></td><td style="text-align:left">Номер договора эквайринга</td></tr>
+<tr><td style="text-align:left"><code>transaction_id</code></td><td style="text-align:left">Номер операции</td></tr>
+<tr><td style="text-align:left"><code>date_t</code></td><td style="text-align:left">Дата и время операции</td></tr>
+<tr><td style="text-align:left"><code>sum_t</code></td><td style="text-align:left">Сумма операции</td></tr>
+<tr><td style="text-align:left"><code>status</code></td><td style="text-align:left">Статус операции, <code>R</code> — отказ</td></tr>
+<tr><td style="text-align:left"><code>mcc_check</code></td><td style="text-align:left">MCC в чеке операции</td></tr>
+<tr><td style="text-align:left"><code>card_bin</code></td><td style="text-align:left">BIN карты покупателя</td></tr>
+<tr><td style="text-align:left"><code>mrc_city</code></td><td style="text-align:left">Город точки из операции</td></tr>
+</table>
 
 
 ---
@@ -34,24 +35,25 @@
 
 Таблица `sandbox_ai.tmp_shestopalov_pt_outlet`, одна строка — одна торговая точка.
 
-| Поле | Что означает |
-|---|---|
-| `retl_id` | Номер торговой точки |
-| `inn` | ИНН клиента по договору операций |
-| `owner_inn` | ИНН владельца точки по справочнику точек |
-| `owner_match` | 1 — владелец по справочнику совпадает с клиентом договора |
-| `mcc_period` | Самый частый MCC в успешных чеках за период; по нему точка попадает в группу |
-| `mcc_outlet` | Текущий MCC точки в справочнике |
-| `mcc_cnt_period` | Сколько разных MCC было в успешных чеках за период |
-| `mcc_trx_period` | Все MCC из успешных чеков: число операций и даты первого и последнего чека |
-| `mcc_changed` | 1 — точке меняли MCC: в чеках больше одного кода или код не равен текущему |
-| `mcc_profile` | Профиль точки из справочника |
-| `outlet_name` | Название точки |
-| `outlet_address` | Адрес точки |
-| `region_outlet` | Регион точки, первые 2 цифры ОКАТО |
-| `trx_cnt` | Число операций точки, включая отказы |
-| `first_trx` | Первая операция точки за период |
-| `last_trx` | Последняя операция точки за период |
+<table align="left">
+<tr><th style="text-align:left">Поле</th><th style="text-align:left">Что означает</th></tr>
+<tr><td style="text-align:left"><code>retl_id</code></td><td style="text-align:left">Номер торговой точки</td></tr>
+<tr><td style="text-align:left"><code>inn</code></td><td style="text-align:left">ИНН клиента по договору операций</td></tr>
+<tr><td style="text-align:left"><code>owner_inn</code></td><td style="text-align:left">ИНН владельца точки по справочнику точек</td></tr>
+<tr><td style="text-align:left"><code>owner_match</code></td><td style="text-align:left">1 — владелец по справочнику совпадает с клиентом договора</td></tr>
+<tr><td style="text-align:left"><code>mcc_period</code></td><td style="text-align:left">Самый частый MCC в успешных чеках за период; по нему точка попадает в группу</td></tr>
+<tr><td style="text-align:left"><code>mcc_outlet</code></td><td style="text-align:left">Текущий MCC точки в справочнике</td></tr>
+<tr><td style="text-align:left"><code>mcc_cnt_period</code></td><td style="text-align:left">Сколько разных MCC было в успешных чеках за период</td></tr>
+<tr><td style="text-align:left"><code>mcc_trx_period</code></td><td style="text-align:left">Все MCC из успешных чеков: число операций и даты первого и последнего чека</td></tr>
+<tr><td style="text-align:left"><code>mcc_changed</code></td><td style="text-align:left">1 — точке меняли MCC: в чеках больше одного кода или код не равен текущему</td></tr>
+<tr><td style="text-align:left"><code>mcc_profile</code></td><td style="text-align:left">Профиль точки из справочника</td></tr>
+<tr><td style="text-align:left"><code>outlet_name</code></td><td style="text-align:left">Название точки</td></tr>
+<tr><td style="text-align:left"><code>outlet_address</code></td><td style="text-align:left">Адрес точки</td></tr>
+<tr><td style="text-align:left"><code>region_outlet</code></td><td style="text-align:left">Регион точки, первые 2 цифры ОКАТО</td></tr>
+<tr><td style="text-align:left"><code>trx_cnt</code></td><td style="text-align:left">Число операций точки, включая отказы</td></tr>
+<tr><td style="text-align:left"><code>first_trx</code></td><td style="text-align:left">Первая операция точки за период</td></tr>
+<tr><td style="text-align:left"><code>last_trx</code></td><td style="text-align:left">Последняя операция точки за период</td></tr>
+</table>
 
 
 ---
@@ -62,19 +64,20 @@
 
 Таблица `sandbox_ai.tmp_shestopalov_pt_client`, одна строка — один ИНН.
 
-| Поле | Что означает |
-|---|---|
-| `inn` | ИНН клиента |
-| `okved` | Основной ОКВЭД (ЦФТ) |
-| `okopf` | Форма собственности: ИП, ООО, АО… (ЦФТ) |
-| `region` | Регион регистрации клиента, первые 2 цифры ОКАТО (ЦФТ) |
-| `filial` | Филиал банка, который ведёт договор (ЦФТ) |
-| `ogrn` | ОГРН (ЦФТ) |
-| `jur_address` | Юридический адрес |
-| `ssp_ocrm` | Зона ответственности по OCRM: ДМ, ДМСБ, ДКБ, ДРПА |
-| `business_size` | Размер бизнеса по зоне ответственности: Мелкий, Средний, Крупный, нет ЗО |
-| `date_acquiring` | Дата начала самого раннего договора эквайринга клиента |
-| `date_agr_current` | Дата начала самого раннего договора, по которому были операции в периоде |
+<table align="left">
+<tr><th style="text-align:left">Поле</th><th style="text-align:left">Что означает</th></tr>
+<tr><td style="text-align:left"><code>inn</code></td><td style="text-align:left">ИНН клиента</td></tr>
+<tr><td style="text-align:left"><code>okved</code></td><td style="text-align:left">Основной ОКВЭД (ЦФТ)</td></tr>
+<tr><td style="text-align:left"><code>okopf</code></td><td style="text-align:left">Форма собственности: ИП, ООО, АО… (ЦФТ)</td></tr>
+<tr><td style="text-align:left"><code>region</code></td><td style="text-align:left">Регион регистрации клиента, первые 2 цифры ОКАТО (ЦФТ)</td></tr>
+<tr><td style="text-align:left"><code>filial</code></td><td style="text-align:left">Филиал банка, который ведёт договор (ЦФТ)</td></tr>
+<tr><td style="text-align:left"><code>ogrn</code></td><td style="text-align:left">ОГРН (ЦФТ)</td></tr>
+<tr><td style="text-align:left"><code>jur_address</code></td><td style="text-align:left">Юридический адрес</td></tr>
+<tr><td style="text-align:left"><code>ssp_ocrm</code></td><td style="text-align:left">Зона ответственности по OCRM: ДМ, ДМСБ, ДКБ, ДРПА</td></tr>
+<tr><td style="text-align:left"><code>business_size</code></td><td style="text-align:left">Размер бизнеса по зоне ответственности: Мелкий, Средний, Крупный, нет ЗО</td></tr>
+<tr><td style="text-align:left"><code>date_acquiring</code></td><td style="text-align:left">Дата начала самого раннего договора эквайринга клиента</td></tr>
+<tr><td style="text-align:left"><code>date_agr_current</code></td><td style="text-align:left">Дата начала самого раннего договора, по которому были операции в периоде</td></tr>
+</table>
 
 
 ---
@@ -85,12 +88,13 @@
 
 Таблица `sandbox_ai.tmp_shestopalov_pt_terminal`, одна строка — один терминал.
 
-| Поле | Что означает |
-|---|---|
-| `id_pos_terminal` | Номер терминала |
-| `version` | Модель устройства |
-| `date_on` | Дата установки терминала (последняя установка) |
-| `date_off` | Дата снятия терминала, пусто — работает |
+<table align="left">
+<tr><th style="text-align:left">Поле</th><th style="text-align:left">Что означает</th></tr>
+<tr><td style="text-align:left"><code>id_pos_terminal</code></td><td style="text-align:left">Номер терминала</td></tr>
+<tr><td style="text-align:left"><code>version</code></td><td style="text-align:left">Модель устройства</td></tr>
+<tr><td style="text-align:left"><code>date_on</code></td><td style="text-align:left">Дата установки терминала (последняя установка)</td></tr>
+<tr><td style="text-align:left"><code>date_off</code></td><td style="text-align:left">Дата снятия терминала, пусто — работает</td></tr>
+</table>
 
 
 ---
@@ -101,23 +105,24 @@
 
 Таблица `sandbox_ai.tmp_shestopalov_pt_mart`, одна строка — одна операция с атрибутами точки, клиента и терминала.
 
-| Поле | Что означает |
-|---|---|
-| `inn`, `retl_id`, `id_pos_terminal`, `n_agr`, `transaction_id` | ИНН клиента, точка, терминал, договор, номер операции |
-| `date_t`, `sum_t`, `status` | Дата и время, сумма, статус операции (`R` — отказ) |
-| `mcc_check` | MCC в чеке операции |
-| `mcc_period` | MCC точки за период, по нему группа |
-| `mcc_outlet` | Текущий MCC точки в справочнике |
-| `mcc_mismatch` | 1 — MCC в чеке не равен текущему MCC точки |
-| `card_bin`, `mrc_city` | BIN карты, город точки из операции |
-| `outlet_name`, `outlet_address`, `mcc_profile` | Название, адрес, профиль точки |
-| `owner_inn`, `owner_match` | ИНН владельца точки, совпадение с клиентом договора |
-| `mcc_changed` | 1 — точке меняли MCC |
-| `region_outlet` | Регион точки |
-| `okved`, `okopf`, `region`, `filial`, `ogrn`, `jur_address` | Атрибуты клиента: ОКВЭД, форма, регион регистрации, филиал, ОГРН, юридический адрес |
-| `ssp_ocrm`, `business_size` | Зона ответственности и размер бизнеса |
-| `date_acquiring`, `date_agr_current` | Первый договор эквайринга клиента, первый договор из операций |
-| `version`, `date_on`, `date_off` | Модель терминала, даты установки и снятия |
+<table align="left">
+<tr><th style="text-align:left">Поле</th><th style="text-align:left">Что означает</th></tr>
+<tr><td style="text-align:left"><code>inn</code>, <code>retl_id</code>, <code>id_pos_terminal</code>, <code>n_agr</code>, <code>transaction_id</code></td><td style="text-align:left">ИНН клиента, точка, терминал, договор, номер операции</td></tr>
+<tr><td style="text-align:left"><code>date_t</code>, <code>sum_t</code>, <code>status</code></td><td style="text-align:left">Дата и время, сумма, статус операции (<code>R</code> — отказ)</td></tr>
+<tr><td style="text-align:left"><code>mcc_check</code></td><td style="text-align:left">MCC в чеке операции</td></tr>
+<tr><td style="text-align:left"><code>mcc_period</code></td><td style="text-align:left">MCC точки за период, по нему группа</td></tr>
+<tr><td style="text-align:left"><code>mcc_outlet</code></td><td style="text-align:left">Текущий MCC точки в справочнике</td></tr>
+<tr><td style="text-align:left"><code>mcc_mismatch</code></td><td style="text-align:left">1 — MCC в чеке не равен текущему MCC точки</td></tr>
+<tr><td style="text-align:left"><code>card_bin</code>, <code>mrc_city</code></td><td style="text-align:left">BIN карты, город точки из операции</td></tr>
+<tr><td style="text-align:left"><code>outlet_name</code>, <code>outlet_address</code>, <code>mcc_profile</code></td><td style="text-align:left">Название, адрес, профиль точки</td></tr>
+<tr><td style="text-align:left"><code>owner_inn</code>, <code>owner_match</code></td><td style="text-align:left">ИНН владельца точки, совпадение с клиентом договора</td></tr>
+<tr><td style="text-align:left"><code>mcc_changed</code></td><td style="text-align:left">1 — точке меняли MCC</td></tr>
+<tr><td style="text-align:left"><code>region_outlet</code></td><td style="text-align:left">Регион точки</td></tr>
+<tr><td style="text-align:left"><code>okved</code>, <code>okopf</code>, <code>region</code>, <code>filial</code>, <code>ogrn</code>, <code>jur_address</code></td><td style="text-align:left">Атрибуты клиента: ОКВЭД, форма, регион регистрации, филиал, ОГРН, юридический адрес</td></tr>
+<tr><td style="text-align:left"><code>ssp_ocrm</code>, <code>business_size</code></td><td style="text-align:left">Зона ответственности и размер бизнеса</td></tr>
+<tr><td style="text-align:left"><code>date_acquiring</code>, <code>date_agr_current</code></td><td style="text-align:left">Первый договор эквайринга клиента, первый договор из операций</td></tr>
+<tr><td style="text-align:left"><code>version</code>, <code>date_on</code>, <code>date_off</code></td><td style="text-align:left">Модель терминала, даты установки и снятия</td></tr>
+</table>
 
 
 ---
@@ -128,35 +133,36 @@
 
 Таблица `sandbox_ai.tmp_shestopalov_pt_profile`, одна строка — одна торговая точка за август–октябрь 2026.
 
-| Поле | Что означает |
-|---|---|
-| `retl_id` | Номер торговой точки |
-| `inn` | ИНН клиента |
-| `tx_count` | Число операций, включая отказы |
-| `turnover` | Сумма операций |
-| `avg_amount` | Средняя сумма операции |
-| `min_amount` | Минимальная сумма операции |
-| `max_amount` | Максимальная сумма операции |
-| `median_amount` | Медианная сумма операции |
-| `std_amount` | Стандартное отклонение сумм |
-| `var_amount` | Дисперсия сумм |
-| `avg_interval` | Средний интервал между операциями, секунд |
-| `median_interval` | Медианный интервал между операциями, секунд |
-| `success_rate` | Доля успешных операций |
-| `active_days` | Число дней с операциями |
-| `unique_bins` | Число разных BIN карт |
-| `mcc_mismatch_share` | Доля операций, где MCC в чеке не равен текущему MCC точки |
-| `mcc_trx_codes` | Все MCC из чеков точки |
-| `mcc_code` | MCC точки для групп: самый частый в успешных чеках |
-| `mcc_outlet` | Текущий MCC точки в справочнике |
-| `mcc_changed` | 1 — точке меняли MCC |
-| `region` | Регион точки (ОКАТО) |
-| `region_group` | 04 Красноярский край, 45 Москва, остальные — «прочие» |
-| `region_client` | Регион регистрации клиента |
-| `business_size` | Размер бизнеса клиента |
-| `okved` | ОКВЭД клиента |
-| `okved_class` | Первые 2 цифры ОКВЭД |
-| `okopf` | Форма собственности |
-| `date_acquiring` | Дата первого договора эквайринга клиента |
-| `slice_mcc_region` | Группа для сравнения: MCC + группа региона |
-| `slice_mcc_size` | Группа для сравнения: MCC + размер бизнеса |
+<table align="left">
+<tr><th style="text-align:left">Поле</th><th style="text-align:left">Что означает</th></tr>
+<tr><td style="text-align:left"><code>retl_id</code></td><td style="text-align:left">Номер торговой точки</td></tr>
+<tr><td style="text-align:left"><code>inn</code></td><td style="text-align:left">ИНН клиента</td></tr>
+<tr><td style="text-align:left"><code>tx_count</code></td><td style="text-align:left">Число операций, включая отказы</td></tr>
+<tr><td style="text-align:left"><code>turnover</code></td><td style="text-align:left">Сумма операций</td></tr>
+<tr><td style="text-align:left"><code>avg_amount</code></td><td style="text-align:left">Средняя сумма операции</td></tr>
+<tr><td style="text-align:left"><code>min_amount</code></td><td style="text-align:left">Минимальная сумма операции</td></tr>
+<tr><td style="text-align:left"><code>max_amount</code></td><td style="text-align:left">Максимальная сумма операции</td></tr>
+<tr><td style="text-align:left"><code>median_amount</code></td><td style="text-align:left">Медианная сумма операции</td></tr>
+<tr><td style="text-align:left"><code>std_amount</code></td><td style="text-align:left">Стандартное отклонение сумм</td></tr>
+<tr><td style="text-align:left"><code>var_amount</code></td><td style="text-align:left">Дисперсия сумм</td></tr>
+<tr><td style="text-align:left"><code>avg_interval</code></td><td style="text-align:left">Средний интервал между операциями, секунд</td></tr>
+<tr><td style="text-align:left"><code>median_interval</code></td><td style="text-align:left">Медианный интервал между операциями, секунд</td></tr>
+<tr><td style="text-align:left"><code>success_rate</code></td><td style="text-align:left">Доля успешных операций</td></tr>
+<tr><td style="text-align:left"><code>active_days</code></td><td style="text-align:left">Число дней с операциями</td></tr>
+<tr><td style="text-align:left"><code>unique_bins</code></td><td style="text-align:left">Число разных BIN карт</td></tr>
+<tr><td style="text-align:left"><code>mcc_mismatch_share</code></td><td style="text-align:left">Доля операций, где MCC в чеке не равен текущему MCC точки</td></tr>
+<tr><td style="text-align:left"><code>mcc_trx_codes</code></td><td style="text-align:left">Все MCC из чеков точки</td></tr>
+<tr><td style="text-align:left"><code>mcc_code</code></td><td style="text-align:left">MCC точки для групп: самый частый в успешных чеках</td></tr>
+<tr><td style="text-align:left"><code>mcc_outlet</code></td><td style="text-align:left">Текущий MCC точки в справочнике</td></tr>
+<tr><td style="text-align:left"><code>mcc_changed</code></td><td style="text-align:left">1 — точке меняли MCC</td></tr>
+<tr><td style="text-align:left"><code>region</code></td><td style="text-align:left">Регион точки (ОКАТО)</td></tr>
+<tr><td style="text-align:left"><code>region_group</code></td><td style="text-align:left">04 Красноярский край, 45 Москва, остальные — «прочие»</td></tr>
+<tr><td style="text-align:left"><code>region_client</code></td><td style="text-align:left">Регион регистрации клиента</td></tr>
+<tr><td style="text-align:left"><code>business_size</code></td><td style="text-align:left">Размер бизнеса клиента</td></tr>
+<tr><td style="text-align:left"><code>okved</code></td><td style="text-align:left">ОКВЭД клиента</td></tr>
+<tr><td style="text-align:left"><code>okved_class</code></td><td style="text-align:left">Первые 2 цифры ОКВЭД</td></tr>
+<tr><td style="text-align:left"><code>okopf</code></td><td style="text-align:left">Форма собственности</td></tr>
+<tr><td style="text-align:left"><code>date_acquiring</code></td><td style="text-align:left">Дата первого договора эквайринга клиента</td></tr>
+<tr><td style="text-align:left"><code>slice_mcc_region</code></td><td style="text-align:left">Группа для сравнения: MCC + группа региона</td></tr>
+<tr><td style="text-align:left"><code>slice_mcc_size</code></td><td style="text-align:left">Группа для сравнения: MCC + размер бизнеса</td></tr>
+</table>
