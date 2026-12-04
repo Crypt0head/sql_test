@@ -86,10 +86,45 @@ agg as (
 - `avg(is_success) as success_rate,` — доля успешных операций.
 - `count(distinct to_date(date_t)) as active_days,` — в скольких разных днях были операции. `to_date` отбрасывает время, оставляя дату.
 - `count(distinct card_bin) as unique_bins,` — сколько разных BIN карт: грубая оценка разнообразия покупателей и банков-эмитентов.
-- `avg(mcc_mismatch) as mcc_mismatch_share` — доля операций, где MCC в чеке не равен текущему MCC точки.
+- `avg(mcc_mismatch) as mcc_mismatch_share,` — доля операций, где MCC в чеке не равен текущему MCC точки.
+- `stddev_samp(case when is_success = 1 then sum_t end) / avg(case when is_success = 1 then sum_t end) as cv_amount` — коэффициент вариации чеков: стандартное отклонение, делённое на средний чек, только по успешным операциям. `case when is_success = 1 then sum_t end` оставляет сумму успешной операции, а у отказа даёт пусто — пустые значения в расчёт не входят. Деление на средний убирает масштаб: у кофейни и автосалона разброс в рублях несравним, а в долях от среднего чека — сравним. 0,1 — чеки почти одинаковые, 1 — разброс равен среднему чеку, 3 — очень разные чеки. В проверках `07` поле не участвует: ровные чеки бывают и у честных точек (пельменная с одним меню), — это показатель профиля для просмотра глазами.
 - `from trx group by retl_id` — из подзапроса `trx`, одна строка на точку.
 
-Все суммовые показатели считаются по всем операциям, включая отказы. Считать ли их только по успешным — вопрос к обсуждению с коллегами.
+Остальные суммовые показатели считаются по всем операциям, включая отказы. Считать ли их только по успешным — вопрос к обсуждению с коллегами.
+
+### Подзапрос `monthly` — оборот точки по месяцам
+
+```sql
+monthly as (
+  select retl_id, substr(cast(date_t as string), 1, 7) as month, sum(sum_t) as turnover
+  from sandbox_ai.tmp_shestopalov_pt_mart
+  where status <> 'R'
+  group by retl_id, substr(cast(date_t as string), 1, 7)
+),
+```
+
+- `select retl_id, substr(cast(date_t as string), 1, 7) as month, sum(sum_t) as turnover` — точка, месяц (`2026-03`) и оборот за этот месяц.
+- `from sandbox_ai.tmp_shestopalov_pt_mart where status <> 'R'` — из витрины, только успешные операции: отказы не приносят оборота.
+- `group by retl_id, substr(...)` — одна строка на точку и месяц. Месяцы, где у точки не было успешных операций, в таблицу не попадают.
+
+### Подзапрос `size_calc` — типичный месяц и разброс по месяцам
+
+```sql
+size_calc as (
+  select
+    retl_id,
+    appx_median(turnover) as median_month_turnover,
+    count(*) as active_months,
+    stddev_samp(turnover) / avg(turnover) as cv_month
+  from monthly
+  group by retl_id
+),
+```
+
+- `appx_median(turnover) as median_month_turnover` — медианный месячный оборот: типичный месяц точки. Медиана, а не среднее: один аномальный месяц её не сдвигает. По месяцам работы, а не за год: точка, открытая в августе, не выглядит меньше такой же точки, работавшей весь год.
+- `count(*) as active_months` — сколько месяцев у точки были успешные операции.
+- `stddev_samp(turnover) / avg(turnover) as cv_month` — коэффициент вариации месячного оборота: насколько месяцы отличаются друг от друга. Ровная работа — 0,1–0,3; точка, которая полгода работала по 200 тыс., а потом сделала месяц на 5 млн, — больше 1. При одном месяце работы поле пустое.
+- `from monthly group by retl_id` — одна строка на точку.
 
 ### Подзапрос `codes` — все MCC из чеков точки
 
@@ -142,6 +177,37 @@ attr as (
 - `c.date_acquiring` — дата первого договора эквайринга клиента.
 - `from sandbox_ai.tmp_shestopalov_pt_outlet o left join sandbox_ai.tmp_shestopalov_pt_client c on c.inn = o.inn` — к точке присоединяем её клиента по ИНН; `left join` — точка остаётся, даже если клиента нет.
 
+### Подзапросы `size_rank` и `sized` — размер точки
+
+```sql
+size_rank as (
+  select
+    t.retl_id,
+    ntile(3) over (partition by t.mcc_code order by s.median_month_turnover) as size_n
+  from attr t
+  join size_calc s
+    on s.retl_id = t.retl_id
+),
+sized as (
+  select
+    retl_id,
+    case size_n
+      when 1 then 'Микро'
+      when 2 then 'Малый + Средний'
+      else 'ДКБ'
+    end as outlet_size
+  from size_rank
+)
+```
+
+- `ntile(3) over (partition by t.mcc_code order by s.median_month_turnover) as size_n` — делим точки на три равные части. `partition by t.mcc_code` — отдельно внутри каждого MCC; `order by s.median_month_turnover` — по типичному месяцу от меньшего к большему. Нижняя треть получает 1, средняя 2, верхняя 3.
+- `from attr t join size_calc s on s.retl_id = t.retl_id` — MCC берём из `attr`, оборот из `size_calc`. `join` — точки без успешных операций (без оборота) в расчёт не идут.
+- `case size_n when 1 then 'Микро' when 2 then 'Малый + Средний' else 'ДКБ' end as outlet_size` — номер трети превращаем в название.
+
+Почему внутри MCC: у автосалона «мелкий» месяц больше, чем у кофейни «крупный». Сравнивать размер имеет смысл только среди точек того же вида деятельности. Почему не размер клиента: он берётся по зоне ответственности ИНН и у всех точек сети одинаковый, а маленькая точка крупной сети — это маленькая точка.
+
+Названия классов условные: это трети по обороту, а не сегменты банка. ДКБ здесь — верхняя треть точек своего MCC.
+
 ### Итоговая выборка
 
 ```sql
@@ -162,6 +228,11 @@ select
   a.active_days,
   a.unique_bins,
   a.mcc_mismatch_share,
+  a.cv_amount,
+  s.median_month_turnover,
+  s.active_months,
+  s.cv_month,
+  coalesce(z.outlet_size, 'нет оборота') as outlet_size,
   k.mcc_trx_codes,
   t.mcc_code,
   t.mcc_outlet,
@@ -175,23 +246,29 @@ select
   t.okopf,
   t.date_acquiring,
   concat(t.mcc_code, ' | ', t.region_group) as slice_mcc_region,
-  concat(t.mcc_code, ' | ', t.business_size) as slice_mcc_size
+  concat(t.mcc_code, ' | ', coalesce(z.outlet_size, 'нет оборота')) as slice_mcc_size
 from agg a
 join attr t
   on t.retl_id = a.retl_id
 left join codes k
   on k.retl_id = a.retl_id
+left join size_calc s
+  on s.retl_id = a.retl_id
+left join sized z
+  on z.retl_id = a.retl_id
 """)
 ```
 
 - `t.retl_id, t.inn,` — точка и клиент.
-- `a.tx_count ... a.mcc_mismatch_share,` — показатели операций из `agg`.
+- `a.tx_count ... a.cv_amount,` — показатели операций из `agg`.
+- `s.median_month_turnover, s.active_months, s.cv_month,` — типичный месяц, число месяцев работы и разброс по месяцам из `size_calc`.
+- `coalesce(z.outlet_size, 'нет оборота') as outlet_size,` — размер точки; у точек без успешных операций — `нет оборота`.
 - `k.mcc_trx_codes,` — все MCC из чеков.
 - `t.mcc_code ... t.date_acquiring,` — признаки точки и клиента из `attr`.
 - `concat(t.mcc_code, ' | ', t.region_group) as slice_mcc_region,` — группа для сравнения «MCC + регион», например `5411 | прочие`. `concat` склеивает строки.
-- `concat(t.mcc_code, ' | ', t.business_size) as slice_mcc_size` — группа «MCC + размер бизнеса», например `5814 | Мелкий`.
+- `concat(t.mcc_code, ' | ', coalesce(z.outlet_size, 'нет оборота')) as slice_mcc_size` — группа «MCC + размер точки», например `5814 | Микро`.
 - `from agg a join attr t on t.retl_id = a.retl_id` — показатели и признаки соединяем по точке. `join`, а не `left join`: в профиль попадают точки, у которых есть и операции, и запись в таблице точек, — это все точки из операций.
-- `left join codes k on k.retl_id = a.retl_id` — присоединяем список MCC.
+- `left join codes k ...`, `left join size_calc s ...`, `left join sized z ...` — присоединяем список MCC, месячные показатели и размер. `left join` — точка без успешных операций остаётся в профиле с пустыми месячными полями.
 - `""")` — конец текста запроса.
 
 ## Ячейка 4. Проверка
@@ -203,7 +280,7 @@ pd.set_option("display.max_columns", None)
 ```
 
 - `import pandas as pd` — подключаем pandas.
-- `pd.set_option("display.max_columns", None)` — показывать все колонки, в профиле их 30.
+- `pd.set_option("display.max_columns", None)` — показывать все колонки, в профиле их 35.
 
 ```sql
 select count(*) as outlets,
@@ -221,7 +298,24 @@ from sandbox_ai.tmp_shestopalov_pt_profile
 - `sum(case when region <> region_client ...) as region_differs,` — точки, у которых регион точки не равен региону регистрации клиента.
 - `sum(mcc_changed) as mcc_changed` — точки, которым меняли MCC.
 
-Результат запуска: 7482 точки, все уникальны. Без MCC — 163 (только отказы за период), без региона — 0, регион точки отличается от региона клиента у 529 (сети и клиенты, торгующие не там, где зарегистрированы), MCC меняли у 44.
+Результат запуска на августе–октябре: 7482 точки, все уникальны. Без MCC — 163 (только отказы за период), без региона — 0, регион точки отличается от региона клиента у 529 (сети и клиенты, торгующие не там, где зарегистрированы), MCC меняли у 44.
+
+```sql
+select outlet_size,
+       count(*) as outlets,
+       min(median_month_turnover) as min_month_turnover,
+       appx_median(median_month_turnover) as median_month_turnover,
+       max(median_month_turnover) as max_month_turnover
+from sandbox_ai.tmp_shestopalov_pt_profile
+group by outlet_size
+order by median_month_turnover
+```
+
+- `select outlet_size, count(*) as outlets,` — сколько точек в каждом размере.
+- `min(...)`, `appx_median(...)`, `max(...)` — наименьший, медианный и наибольший типичный месяц в каждом размере.
+- `group by outlet_size order by median_month_turnover` — строка на размер, от меньших к большим.
+
+Как читать: Микро, Малый + Средний и ДКБ примерно по трети точек; `нет оборота` — около 160 точек без успешных операций. Границы размеров пересекаются (максимум Микро больше минимума ДКБ) — это нормально: трети считаются внутри каждого MCC, и у дорогого MCC микро-точка крупнее, чем у дешёвого.
 
 ```sql
 select *
@@ -242,3 +336,9 @@ limit 20
 **Почему группа региона только 04, 45 и «прочие»?** Чтобы группы были достаточно большими для сравнения. В отдельном регионе точек одного MCC часто единицы — норму по ним не построить.
 
 **Почему `var_amount`, если есть `std_amount`?** Дисперсия — квадрат стандартного отклонения, новой информации не несёт. Добавлена по запросу продукта.
+
+**Как используется дисперсия?** Через производные от неё. `cv_month` — коэффициент вариации месячного оборота (стандартное отклонение, делённое на среднее): в `07` сравнивается с медианой группы и показывает точки с всплесками. Стандартное отклонение прошлых месяцев точки — в `07` основа z-оценки «точка против своей истории». `cv_amount` (разброс чеков) остаётся в профиле, но в проверках не участвует.
+
+**Почему размер точки — трети, а не пороги в рублях?** Единые пороги делают почти все кофейни «Микро», а почти все автосалоны «ДКБ» — тогда разрез «MCC + размер» ничего не добавляет к MCC. Трети внутри MCC делят на размеры каждый вид деятельности отдельно.
+
+**Почему размер по типичному месяцу, а не за год или помесячно?** Тестам нужна одна группа на весь период, поэтому размер один. Сумма за год занижает размер недавно открытых точек, поэтому берётся медиана по месяцам работы.

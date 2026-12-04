@@ -131,7 +131,7 @@
 
 # 6. Профиль точки
 
-Таблица `sandbox_ai.tmp_shestopalov_pt_profile`, одна строка — одна торговая точка за август–октябрь 2026.
+Таблица `sandbox_ai.tmp_shestopalov_pt_profile`, одна строка — одна торговая точка за весь период.
 
 <table align="left">
 <tr><th style="text-align:left">Поле</th><th style="text-align:left">Что означает</th></tr>
@@ -151,6 +151,11 @@
 <tr><td style="text-align:left"><code>active_days</code></td><td style="text-align:left">Число дней с операциями</td></tr>
 <tr><td style="text-align:left"><code>unique_bins</code></td><td style="text-align:left">Число разных BIN карт</td></tr>
 <tr><td style="text-align:left"><code>mcc_mismatch_share</code></td><td style="text-align:left">Доля операций, где MCC в чеке не равен текущему MCC точки</td></tr>
+<tr><td style="text-align:left"><code>cv_amount</code></td><td style="text-align:left">Разброс чеков: стандартное отклонение / средний чек, только успешные</td></tr>
+<tr><td style="text-align:left"><code>median_month_turnover</code></td><td style="text-align:left">Медианный месячный оборот по месяцам с успешными операциями</td></tr>
+<tr><td style="text-align:left"><code>active_months</code></td><td style="text-align:left">Число месяцев с успешными операциями</td></tr>
+<tr><td style="text-align:left"><code>cv_month</code></td><td style="text-align:left">Разброс месячного оборота: стандартное отклонение / средний месяц</td></tr>
+<tr><td style="text-align:left"><code>outlet_size</code></td><td style="text-align:left">Размер точки: треть внутри своего MCC по медианному месячному обороту — Микро, Малый + Средний, ДКБ</td></tr>
 <tr><td style="text-align:left"><code>mcc_trx_codes</code></td><td style="text-align:left">Все MCC из чеков точки</td></tr>
 <tr><td style="text-align:left"><code>mcc_code</code></td><td style="text-align:left">MCC точки для групп: самый частый в успешных чеках</td></tr>
 <tr><td style="text-align:left"><code>mcc_outlet</code></td><td style="text-align:left">Текущий MCC точки в справочнике</td></tr>
@@ -164,5 +169,33 @@
 <tr><td style="text-align:left"><code>okopf</code></td><td style="text-align:left">Форма собственности</td></tr>
 <tr><td style="text-align:left"><code>date_acquiring</code></td><td style="text-align:left">Дата первого договора эквайринга клиента</td></tr>
 <tr><td style="text-align:left"><code>slice_mcc_region</code></td><td style="text-align:left">Группа для сравнения: MCC + группа региона</td></tr>
-<tr><td style="text-align:left"><code>slice_mcc_size</code></td><td style="text-align:left">Группа для сравнения: MCC + размер бизнеса</td></tr>
+<tr><td style="text-align:left"><code>slice_mcc_size</code></td><td style="text-align:left">Группа для сравнения: MCC + размер точки</td></tr>
+</table>
+
+
+---
+
+<!-- acq_retl_07_outlet_tests -->
+
+# 7. Точка против своей группы
+
+Результат — лист `все_проверки` в `te_outlet_tests_<период>.xlsx`, одна строка — точка в одной группе сравнения.
+
+<table align="left">
+<tr><th style="text-align:left">Поле</th><th style="text-align:left">Что означает</th></tr>
+<tr><td style="text-align:left"><code>разрез</code></td><td style="text-align:left">MCC, MCC + регион или MCC + размер точки</td></tr>
+<tr><td style="text-align:left"><code>группа</code>, <code>группа_название</code></td><td style="text-align:left">Группа точки в этом разрезе: код и название</td></tr>
+<tr><td style="text-align:left"><code>точек_в_группе</code>, <code>точек_в_норме</code></td><td style="text-align:left">Точек в группе; по скольким точкам других клиентов собрана норма</td></tr>
+<tr><td style="text-align:left"><code>операций</code></td><td style="text-align:left">Успешных операций точки</td></tr>
+<tr><td style="text-align:left"><code>ks_d</code></td><td style="text-align:left">Самый большой разрыв долей чеков по суммам между точкой и нормой, от 0 до 1</td></tr>
+<tr><td style="text-align:left"><code>чек_к_группе</code></td><td style="text-align:left">Медианный чек точки к медиане группы</td></tr>
+<tr><td style="text-align:left"><code>разброс_месяцев_к_группе</code></td><td style="text-align:left">Разброс месячного оборота точки (<code>cv_month</code>) к медиане группы</td></tr>
+<tr><td style="text-align:left"><code>z_месяца</code></td><td style="text-align:left">Оборот последнего месяца против прошлых месяцев точки: на сколько стандартных отклонений выше среднего</td></tr>
+<tr><td style="text-align:left"><code>последний_месяц</code>, <code>среднее_прошлых</code></td><td style="text-align:left">Оборот последнего месяца периода и средний оборот прошлых месяцев точки</td></tr>
+<tr><td style="text-align:left"><code>ночь_доля</code>, <code>ночь_доля_группы</code></td><td style="text-align:left">Доля операций с 0 до 6 часов у точки и в группе</td></tr>
+<tr><td style="text-align:left"><code>флаг_чеки</code>, <code>флаг_всплеск</code>, <code>флаг_история</code></td><td style="text-align:left">1 — проверка сработала</td></tr>
+<tr><td style="text-align:left"><code>флагов</code></td><td style="text-align:left">Сколько из трёх проверок сработало, 0–3</td></tr>
+<tr><td style="text-align:left"><code>ночь</code></td><td style="text-align:left">1 — ночью от 10% операций и минимум втрое больше группы</td></tr>
+<tr><td style="text-align:left"><code>пик_месяц</code>, <code>пик_оборот</code>, <code>обычный_месяц</code></td><td style="text-align:left">Месяц с наибольшим оборотом, его оборот и медианный месяц точки</td></tr>
+<tr><td style="text-align:left"><code>что_выбивается</code></td><td style="text-align:left">Сработавшие проверки словами</td></tr>
 </table>
