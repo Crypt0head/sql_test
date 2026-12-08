@@ -163,13 +163,13 @@
 <tr><td style="text-align:left"><code>region</code></td><td style="text-align:left">Регион точки (ОКАТО)</td></tr>
 <tr><td style="text-align:left"><code>region_group</code></td><td style="text-align:left">04 Красноярский край, 45 Москва, остальные — «прочие»</td></tr>
 <tr><td style="text-align:left"><code>region_client</code></td><td style="text-align:left">Регион регистрации клиента</td></tr>
-<tr><td style="text-align:left"><code>business_size</code></td><td style="text-align:left">ЗО клиента: Мелкий, Средний, Крупный, нет ЗО — одинаковая у всех точек клиента</td></tr>
+<tr><td style="text-align:left"><code>business_size</code></td><td style="text-align:left">ЗО клиента словами для расчёта размера: ДМ = Мелкий, ДМСБ = Средний, ДКБ = Крупный, остальное — нет ЗО; одинаковая у всех точек клиента</td></tr>
 <tr><td style="text-align:left"><code>okved</code></td><td style="text-align:left">ОКВЭД клиента</td></tr>
 <tr><td style="text-align:left"><code>okved_class</code></td><td style="text-align:left">Первые 2 цифры ОКВЭД</td></tr>
 <tr><td style="text-align:left"><code>okopf</code></td><td style="text-align:left">Форма собственности</td></tr>
 <tr><td style="text-align:left"><code>date_acquiring</code></td><td style="text-align:left">Дата первого договора эквайринга клиента</td></tr>
 <tr><td style="text-align:left"><code>slice_mcc_region</code></td><td style="text-align:left">Группа для сравнения: MCC + группа региона</td></tr>
-<tr><td style="text-align:left"><code>slice_mcc_size</code></td><td style="text-align:left">Группа для сравнения: MCC + размер точки</td></tr>
+<tr><td style="text-align:left"><code>slice_mcc_size</code></td><td style="text-align:left">Группа для сравнения: MCC + расчётный размер точки (<code>outlet_size</code>) через вертикальную черту</td></tr>
 </table>
 
 
@@ -198,6 +198,7 @@
 <tr><td style="text-align:left"><code>ночь</code></td><td style="text-align:left">1 — ночью от 10% операций и минимум втрое больше группы</td></tr>
 <tr><td style="text-align:left"><code>пик_месяц</code>, <code>пик_оборот</code>, <code>обычный_месяц</code></td><td style="text-align:left">Месяц с наибольшим оборотом, его оборот и медианный месяц точки</td></tr>
 <tr><td style="text-align:left"><code>что_выбивается</code></td><td style="text-align:left">Сработавшие проверки словами</td></tr>
+<tr><td style="text-align:left"><code>зо_клиента</code></td><td style="text-align:left">Листы <code>подозрительные</code> и <code>точки</code>: ЗО клиента из OCRM — ДМ, ДМСБ, ДКБ, ДРПА, Не подлежит сегментации, нет ЗО</td></tr>
 <tr><td style="text-align:left"><code>часовой_пояс</code></td><td style="text-align:left">Лист <code>подозрительные</code>: часовой пояс региона точки относительно Москвы, например МСК+4</td></tr>
 <tr><td style="text-align:left"><code>ночь_доля_если_мск</code>, <code>ночь_если_мск</code></td><td style="text-align:left">Лист <code>подозрительные</code>: ночная доля и отметка «ночь», если терминал точки работает по московскому времени</td></tr>
 <tr><td style="text-align:left"><code>ночь_вывод</code></td><td style="text-align:left">Лист <code>подозрительные</code>: объясняется ли ночь московским временем терминала</td></tr>
