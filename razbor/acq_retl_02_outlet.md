@@ -191,7 +191,7 @@ from sandbox_ai.tmp_shestopalov_pt_outlet
 - `sum(case when region_outlet is null or region_outlet = '' ...) as no_region` — у скольких точек нет региона.
 - `from sandbox_ai.tmp_shestopalov_pt_outlet` — из собранной таблицы точек.
 
-Результат запуска: 7482 точки, все уникальны, все есть в справочнике, у всех владелец совпал с клиентом, MCC менялся у 44, у 5 самый частый код не равен текущему, регион заполнен у всех.
+Результат запуска на годе: 10 368 точек, все уникальны, все есть в справочнике, у всех владелец совпал с клиентом, MCC менялся у 47, у 12 самый частый код не равен текущему, регион заполнен у всех. На августе–октябре было 7482 точки и 44 смены MCC.
 
 ```sql
 select retl_id, mcc_period, mcc_outlet, mcc_cnt_period, mcc_trx_period, trx_cnt, first_trx, last_trx

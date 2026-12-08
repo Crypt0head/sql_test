@@ -155,7 +155,7 @@
 <tr><td style="text-align:left"><code>median_month_turnover</code></td><td style="text-align:left">Медианный месячный оборот по месяцам с успешными операциями</td></tr>
 <tr><td style="text-align:left"><code>active_months</code></td><td style="text-align:left">Число месяцев с успешными операциями</td></tr>
 <tr><td style="text-align:left"><code>cv_month</code></td><td style="text-align:left">Разброс месячного оборота: стандартное отклонение / средний месяц</td></tr>
-<tr><td style="text-align:left"><code>outlet_size</code></td><td style="text-align:left">Размер точки: треть внутри своего MCC по медианному месячному обороту — Микро, Малый + Средний, ДКБ</td></tr>
+<tr><td style="text-align:left"><code>outlet_size</code></td><td style="text-align:left">Расчётный размер точки по её медианному месячному обороту: внутри своего MCC доли Микро / Малый + Средний / ДКБ равны долям ЗО Мелкий / Средний / Крупный среди точек этого MCC</td></tr>
 <tr><td style="text-align:left"><code>mcc_trx_codes</code></td><td style="text-align:left">Все MCC из чеков точки</td></tr>
 <tr><td style="text-align:left"><code>mcc_code</code></td><td style="text-align:left">MCC точки для групп: самый частый в успешных чеках</td></tr>
 <tr><td style="text-align:left"><code>mcc_outlet</code></td><td style="text-align:left">Текущий MCC точки в справочнике</td></tr>
@@ -163,7 +163,7 @@
 <tr><td style="text-align:left"><code>region</code></td><td style="text-align:left">Регион точки (ОКАТО)</td></tr>
 <tr><td style="text-align:left"><code>region_group</code></td><td style="text-align:left">04 Красноярский край, 45 Москва, остальные — «прочие»</td></tr>
 <tr><td style="text-align:left"><code>region_client</code></td><td style="text-align:left">Регион регистрации клиента</td></tr>
-<tr><td style="text-align:left"><code>business_size</code></td><td style="text-align:left">Размер бизнеса клиента</td></tr>
+<tr><td style="text-align:left"><code>business_size</code></td><td style="text-align:left">ЗО клиента: Мелкий, Средний, Крупный, нет ЗО — одинаковая у всех точек клиента</td></tr>
 <tr><td style="text-align:left"><code>okved</code></td><td style="text-align:left">ОКВЭД клиента</td></tr>
 <tr><td style="text-align:left"><code>okved_class</code></td><td style="text-align:left">Первые 2 цифры ОКВЭД</td></tr>
 <tr><td style="text-align:left"><code>okopf</code></td><td style="text-align:left">Форма собственности</td></tr>
@@ -198,4 +198,7 @@
 <tr><td style="text-align:left"><code>ночь</code></td><td style="text-align:left">1 — ночью от 10% операций и минимум втрое больше группы</td></tr>
 <tr><td style="text-align:left"><code>пик_месяц</code>, <code>пик_оборот</code>, <code>обычный_месяц</code></td><td style="text-align:left">Месяц с наибольшим оборотом, его оборот и медианный месяц точки</td></tr>
 <tr><td style="text-align:left"><code>что_выбивается</code></td><td style="text-align:left">Сработавшие проверки словами</td></tr>
+<tr><td style="text-align:left"><code>часовой_пояс</code></td><td style="text-align:left">Лист <code>подозрительные</code>: часовой пояс региона точки относительно Москвы, например МСК+4</td></tr>
+<tr><td style="text-align:left"><code>ночь_доля_если_мск</code>, <code>ночь_если_мск</code></td><td style="text-align:left">Лист <code>подозрительные</code>: ночная доля и отметка «ночь», если терминал точки работает по московскому времени</td></tr>
+<tr><td style="text-align:left"><code>ночь_вывод</code></td><td style="text-align:left">Лист <code>подозрительные</code>: объясняется ли ночь московским временем терминала</td></tr>
 </table>

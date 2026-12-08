@@ -117,7 +117,7 @@ from sandbox_ai.tmp_shestopalov_pt_terminal
 - `sum(case when version is null then 1 else 0 end) as no_model` — у скольких терминалов не нашлась модель.
 - `from sandbox_ai.tmp_shestopalov_pt_terminal` — из собранной таблицы.
 
-Результат запуска: 9698 терминалов, все уникальны, модель найдена у всех.
+Результат запуска на годе: 16 153 терминала, все уникальны, модель найдена у всех. Чаще всего PAX S300 (3346) и D230 e4gbtwifi (3068). На августе–октябре было 9698 терминалов.
 
 ```sql
 select version, count(*) as terminals
