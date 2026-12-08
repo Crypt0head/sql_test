@@ -115,3 +115,36 @@ WHERE NULLIF(BTRIM(CAST(d.agr_id AS TEXT)), '') IS NOT NULL
   WHERE lower(BTRIM(CAST(u.username AS TEXT))) = lower(BTRIM('{{ current_username() }}'))
     AND BTRIM(CAST(s.tsp_eff AS TEXT)) IN ('1', 'true', 'True', 'Y', 'y')
 )
+  AND (
+  EXISTS (
+    SELECT 1
+    FROM sbx_da.rls_acq_user u
+    WHERE lower(BTRIM(CAST(u.username AS TEXT))) = lower(BTRIM('{{ current_username() }}'))
+      AND BTRIM(CAST(u.is_all_filials AS TEXT)) IN ('1', 'true', 'True', 'Y', 'y')
+  )
+  OR EXISTS (
+    SELECT 1
+    FROM sbx_da.rls_acq_user_filial f
+    WHERE lower(BTRIM(CAST(f.username AS TEXT))) = lower(BTRIM('{{ current_username() }}'))
+      AND BTRIM(CAST(f.filial_filter AS TEXT)) = CASE
+      WHEN COALESCE(
+             NULLIF(NULLIF(BTRIM(CAST(d.filial_rf AS TEXT)), ''), '<NULL>'),
+             'Нет информации'
+           ) IN ('РФ', 'Нет информации')
+      THEN 'ЦРМБ'
+      WHEN COALESCE(
+             NULLIF(NULLIF(BTRIM(CAST(d.filial_rf AS TEXT)), ''), '<NULL>'),
+             'Нет информации'
+           ) ILIKE '%санкт-петербург%'
+        OR COALESCE(
+             NULLIF(NULLIF(BTRIM(CAST(d.filial_rf AS TEXT)), ''), '<NULL>'),
+             'Нет информации'
+           ) ILIKE '%санкт петербург%'
+      THEN 'Санкт-Петербургский РФ'
+      ELSE COALESCE(
+             NULLIF(NULLIF(BTRIM(CAST(d.filial_rf AS TEXT)), ''), '<NULL>'),
+             'Нет информации'
+           )
+    END
+  )
+)
