@@ -202,4 +202,6 @@
 <tr><td style="text-align:left"><code>часовой_пояс</code></td><td style="text-align:left">Лист <code>подозрительные</code>: часовой пояс региона точки относительно Москвы, например МСК+4</td></tr>
 <tr><td style="text-align:left"><code>ночь_доля_если_мск</code>, <code>ночь_если_мск</code></td><td style="text-align:left">Лист <code>подозрительные</code>: ночная доля и отметка «ночь», если терминал точки работает по московскому времени</td></tr>
 <tr><td style="text-align:left"><code>ночь_вывод</code></td><td style="text-align:left">Лист <code>подозрительные</code>: объясняется ли ночь московским временем терминала</td></tr>
+<tr><td style="text-align:left"><code>ночь_мин</code></td><td style="text-align:left">Меньшая из ночных долей: как есть и если терминал на московском времени</td></tr>
+<tr><td style="text-align:left"><code>ночь_уверенно</code></td><td style="text-align:left">1 — ночь нетипична для MCC, держится при любом времени и не меньше 20% операций; отдельный лист <code>ночь_уверенно</code></td></tr>
 </table>
