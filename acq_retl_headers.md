@@ -203,5 +203,8 @@
 <tr><td style="text-align:left"><code>ночь_доля_если_мск</code>, <code>ночь_если_мск</code></td><td style="text-align:left">Лист <code>подозрительные</code>: ночная доля и отметка «ночь», если терминал точки работает по московскому времени</td></tr>
 <tr><td style="text-align:left"><code>ночь_вывод</code></td><td style="text-align:left">Лист <code>подозрительные</code>: объясняется ли ночь московским временем терминала</td></tr>
 <tr><td style="text-align:left"><code>ночь_мин</code></td><td style="text-align:left">Меньшая из ночных долей: как есть и если терминал на московском времени</td></tr>
-<tr><td style="text-align:left"><code>ночь_уверенно</code></td><td style="text-align:left">1 — ночь нетипична для MCC, держится при любом времени и не меньше 20% операций; отдельный лист <code>ночь_уверенно</code></td></tr>
+<tr><td style="text-align:left"><code>месяцев_учтено</code>, <code>ночь_месяцев</code></td><td style="text-align:left">Для кандидатов в уверенную ночь: сколько месяцев от 30 операций учтено и в скольких из них ночью от 10% операций</td></tr>
+<tr><td style="text-align:left"><code>ночь_по_месяцам</code></td><td style="text-align:left">Ночная доля по месяцам строкой (меньшая из местного и московского времени)</td></tr>
+<tr><td style="text-align:left"><code>ночь_постоянная</code></td><td style="text-align:left">1 — продуктовая точка, ночь в 75% месяцев и больше: формат 24 часа, снята из уверенной ночи; отдельный лист <code>ночь_постоянная</code></td></tr>
+<tr><td style="text-align:left"><code>ночь_уверенно</code></td><td style="text-align:left">1 — ночь нетипична для MCC, держится при любом времени, не меньше 20% операций и не постоянная ночь продуктовой точки; отдельный лист <code>ночь_уверенно</code></td></tr>
 </table>
