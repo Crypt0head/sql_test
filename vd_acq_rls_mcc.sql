@@ -1,5 +1,5 @@
 -- Virtual dataset: vd_acq_rls_mcc
--- Лист MCC: только флаг role_sheet.mcc (филиала в витрине MCC нет).
+-- Лист MCC: только наличие листа mcc в sbx_da.rls_acq_access (филиала в витрине MCC нет).
 -- Jinja ON. Тот же period, что vd_mcc_dashboard_period.
 
 {% set sel_months = filter_values('report_month', remove_filter=True) %}
@@ -66,30 +66,23 @@ LEFT JOIN (
       AND NULLIF(SUBSTRING(BTRIM(CAST(d.report_month AS TEXT)) FROM 1 FOR 7), '') >= '{{ period_from }}'
       AND NULLIF(SUBSTRING(BTRIM(CAST(d.report_month AS TEXT)) FROM 1 FOR 7), '') <= '{{ period_to }}'
     {% else %}
-      AND NULLIF(SUBSTRING(BTRIM(CAST(d.report_month AS TEXT)) FROM 1 FOR 7), '') = (
-        SELECT MAX(NULLIF(SUBSTRING(BTRIM(CAST(report_month AS TEXT)) FROM 1 FOR 7), ''))
-        FROM sbx_da.tmp_shestopalov_acq_fin_version_test
-      )
+      AND NULLIF(SUBSTRING(BTRIM(CAST(d.report_month AS TEXT)) FROM 1 FOR 7), '') = TO_CHAR(CURRENT_DATE, 'YYYY-MM')
     {% endif %}
     GROUP BY 1, 2
 ) AS x
   ON x.report_month = NULLIF(SUBSTRING(BTRIM(CAST(m.report_month AS TEXT)) FROM 1 FOR 7), '')
  AND x.mcc = NULLIF(REGEXP_REPLACE(BTRIM(CAST(m.mcc AS TEXT)), '\.0$', ''), '')
+JOIN (
+  SELECT DISTINCT a.sheet
+  FROM sbx_da.rls_acq_access a
+  WHERE a.sheet = 'mcc'
+    AND a.username_lc = lower(BTRIM('{{ current_username() }}'))
+) AS acc ON TRUE
 WHERE NULLIF(BTRIM(CAST(m.mcc AS TEXT)), '') IS NOT NULL
   AND NULLIF(SUBSTRING(BTRIM(CAST(m.report_month AS TEXT)) FROM 1 FOR 7), '') IS NOT NULL
 {% if anchor %}
   AND NULLIF(SUBSTRING(BTRIM(CAST(m.report_month AS TEXT)) FROM 1 FOR 7), '') >= '{{ period_from }}'
   AND NULLIF(SUBSTRING(BTRIM(CAST(m.report_month AS TEXT)) FROM 1 FOR 7), '') <= '{{ period_to }}'
 {% else %}
-  AND NULLIF(SUBSTRING(BTRIM(CAST(m.report_month AS TEXT)) FROM 1 FOR 7), '') = (
-    SELECT MAX(NULLIF(SUBSTRING(BTRIM(CAST(report_month AS TEXT)) FROM 1 FOR 7), ''))
-    FROM sbx_da.tmp_shestopalov_acq_mcc_month
-  )
+  AND NULLIF(SUBSTRING(BTRIM(CAST(m.report_month AS TEXT)) FROM 1 FOR 7), '') = TO_CHAR(CURRENT_DATE, 'YYYY-MM')
 {% endif %}
-  AND lower(BTRIM('{{ current_username() }}')) IN (
-  SELECT lower(BTRIM(CAST(u.username AS TEXT)))
-  FROM sbx_da.rls_acq_user u
-  JOIN sbx_da.rls_acq_role_sheet s
-    ON BTRIM(CAST(s.role AS TEXT)) = BTRIM(CAST(u.role AS TEXT))
-  WHERE BTRIM(CAST(s.mcc AS TEXT)) IN ('1', 'true', 'True', 'Y', 'y')
-)

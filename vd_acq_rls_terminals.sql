@@ -98,25 +98,9 @@ WHERE NULLIF(BTRIM(CAST(d.agr_id AS TEXT)), '') IS NOT NULL
   AND NULLIF(SUBSTRING(BTRIM(CAST(d.report_month AS TEXT)) FROM 1 FOR 7), '') >= '{{ period_from }}'
   AND NULLIF(SUBSTRING(BTRIM(CAST(d.report_month AS TEXT)) FROM 1 FOR 7), '') <= '{{ period_to }}'
 {% else %}
-  AND NULLIF(SUBSTRING(BTRIM(CAST(d.report_month AS TEXT)) FROM 1 FOR 7), '') = (
-    SELECT MAX(NULLIF(SUBSTRING(BTRIM(CAST(report_month AS TEXT)) FROM 1 FOR 7), ''))
-    FROM sbx_da.tmp_shestopalov_acq_fin_version_test
-  )
+  AND NULLIF(SUBSTRING(BTRIM(CAST(d.report_month AS TEXT)) FROM 1 FOR 7), '') = TO_CHAR(CURRENT_DATE, 'YYYY-MM')
 {% endif %}
-  AND lower(BTRIM('{{ current_username() }}')) IN (
-  SELECT lower(BTRIM(CAST(u.username AS TEXT)))
-  FROM sbx_da.rls_acq_user u
-  JOIN sbx_da.rls_acq_role_sheet s
-    ON BTRIM(CAST(s.role AS TEXT)) = BTRIM(CAST(u.role AS TEXT))
-  WHERE BTRIM(CAST(s.terminals AS TEXT)) IN ('1', 'true', 'True', 'Y', 'y')
-)
-  AND (
-  lower(BTRIM('{{ current_username() }}')) IN (
-    SELECT lower(BTRIM(CAST(u.username AS TEXT)))
-    FROM sbx_da.rls_acq_user u
-    WHERE BTRIM(CAST(u.is_all_filials AS TEXT)) IN ('1', 'true', 'True', 'Y', 'y')
-  )
-  OR CASE
+  AND CASE
       WHEN COALESCE(
              NULLIF(NULLIF(BTRIM(CAST(d.filial_rf AS TEXT)), ''), '<NULL>'),
              'Нет информации'
@@ -136,8 +120,8 @@ WHERE NULLIF(BTRIM(CAST(d.agr_id AS TEXT)), '') IS NOT NULL
              'Нет информации'
            )
     END IN (
-    SELECT BTRIM(CAST(f.filial_filter AS TEXT))
-    FROM sbx_da.rls_acq_user_filial f
-    WHERE lower(BTRIM(CAST(f.username AS TEXT))) = lower(BTRIM('{{ current_username() }}'))
+    SELECT a.filial_filter
+    FROM sbx_da.rls_acq_access a
+    WHERE a.sheet = 'terminals'
+      AND a.username_lc = lower(BTRIM('{{ current_username() }}'))
   )
-)

@@ -20,7 +20,7 @@
 -- Dashboard filter report_month — якорь; chart-level filter по месяцу НЕ ставить.
 -- Чарт убрать из scope фильтра period_mode.
 --
--- Доступ: лист tsp_eff в rls_acq_role_sheet; без «все филиалы» — только свои из rls_acq_user_filial.
+-- Доступ: лист tsp_eff и филиалы из готовой таблицы sbx_da.rls_acq_access (тетрадка rls_acq_access_build).
 --
 -- Чарт: v2_period_filial_tsp_efficiency_cols_excl
 -- Метрики: те же, что TABLE 1 period-cols / блок 4b
@@ -77,10 +77,7 @@ WITH raw AS (
     AND NULLIF(SUBSTRING(BTRIM(CAST(d.report_month AS TEXT)) FROM 1 FOR 7), '') >= '{{ ytd_from }}'
     AND NULLIF(SUBSTRING(BTRIM(CAST(d.report_month AS TEXT)) FROM 1 FOR 7), '') <= '{{ anchor }}'
 {% else %}
-    AND NULLIF(SUBSTRING(BTRIM(CAST(d.report_month AS TEXT)) FROM 1 FOR 7), '') = (
-      SELECT MAX(NULLIF(SUBSTRING(BTRIM(CAST(report_month AS TEXT)) FROM 1 FOR 7), ''))
-      FROM sbx_da.tmp_shestopalov_acq_fin_version_test
-    )
+    AND NULLIF(SUBSTRING(BTRIM(CAST(d.report_month AS TEXT)) FROM 1 FOR 7), '') = TO_CHAR(CURRENT_DATE, 'YYYY-MM')
 {% endif %}
 ),
 src AS (
@@ -135,23 +132,10 @@ SELECT
     s.report_month AS quarter_from
     {% endif %}
 FROM src AS s
-WHERE lower(BTRIM('{{ current_username() }}')) IN (
-  SELECT lower(BTRIM(CAST(u.username AS TEXT)))
-  FROM sbx_da.rls_acq_user u
-  JOIN sbx_da.rls_acq_role_sheet r
-    ON BTRIM(CAST(r.role AS TEXT)) = BTRIM(CAST(u.role AS TEXT))
-  WHERE BTRIM(CAST(r.tsp_eff AS TEXT)) IN ('1', 'true', 'True', 'Y', 'y')
-)
-  AND (
-  lower(BTRIM('{{ current_username() }}')) IN (
-    SELECT lower(BTRIM(CAST(u.username AS TEXT)))
-    FROM sbx_da.rls_acq_user u
-    WHERE BTRIM(CAST(u.is_all_filials AS TEXT)) IN ('1', 'true', 'True', 'Y', 'y')
+WHERE s.filial_filter IN (
+    SELECT a.filial_filter
+    FROM sbx_da.rls_acq_access a
+    WHERE a.sheet = 'tsp_eff'
+      AND a.username_lc = lower(BTRIM('{{ current_username() }}'))
   )
-  OR s.filial_filter IN (
-    SELECT BTRIM(CAST(f.filial_filter AS TEXT))
-    FROM sbx_da.rls_acq_user_filial f
-    WHERE lower(BTRIM(CAST(f.username AS TEXT))) = lower(BTRIM('{{ current_username() }}'))
-  )
-)
 GROUP BY s.filial_filter, s.report_month
