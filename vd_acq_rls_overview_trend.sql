@@ -87,7 +87,7 @@ WHERE NULLIF(BTRIM(CAST(d.agr_id AS TEXT)), '') IS NOT NULL
   AND NULLIF(SUBSTRING(BTRIM(CAST(d.report_month AS TEXT)) FROM 1 FOR 7), '') <= '{{ period_to }}'
 {% else %}
   AND NULLIF(SUBSTRING(BTRIM(CAST(d.report_month AS TEXT)) FROM 1 FOR 7), '')
-      >= TO_CHAR(CURRENT_DATE, 'YYYY') || '-01'
+      >= (TO_CHAR(CURRENT_DATE, 'YYYY') || '-01')
   AND NULLIF(SUBSTRING(BTRIM(CAST(d.report_month AS TEXT)) FROM 1 FOR 7), '')
       <= TO_CHAR(CURRENT_DATE, 'YYYY-MM')
 {% endif %}
