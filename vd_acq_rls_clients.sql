@@ -94,31 +94,11 @@ SELECT
     NULL AS anchor_report_month
     {% endif %}
 FROM sbx_da.tmp_shestopalov_acq_fin_version_test AS d
-WHERE NULLIF(BTRIM(CAST(d.agr_id AS TEXT)), '') IS NOT NULL
-  AND NULLIF(SUBSTRING(BTRIM(CAST(d.report_month AS TEXT)) FROM 1 FOR 7), '') IS NOT NULL
-{% if anchor %}
-  AND NULLIF(SUBSTRING(BTRIM(CAST(d.report_month AS TEXT)) FROM 1 FOR 7), '') >= '{{ period_from }}'
-  AND NULLIF(SUBSTRING(BTRIM(CAST(d.report_month AS TEXT)) FROM 1 FOR 7), '') <= '{{ period_to }}'
-{% else %}
-  AND NULLIF(SUBSTRING(BTRIM(CAST(d.report_month AS TEXT)) FROM 1 FOR 7), '') = (
-    SELECT MAX(NULLIF(SUBSTRING(BTRIM(CAST(report_month AS TEXT)) FROM 1 FOR 7), ''))
-    FROM sbx_da.tmp_shestopalov_acq_fin_version_test
-  )
-{% endif %}
-  AND lower(BTRIM('{{ current_username() }}')) IN (
-  SELECT lower(BTRIM(CAST(u.username AS TEXT)))
-  FROM sbx_da.rls_acq_user u
-  JOIN sbx_da.rls_acq_role_sheet s
-    ON BTRIM(CAST(s.role AS TEXT)) = BTRIM(CAST(u.role AS TEXT))
-  WHERE BTRIM(CAST(s.clients AS TEXT)) IN ('1', 'true', 'True', 'Y', 'y')
-)
-  AND (
-  lower(BTRIM('{{ current_username() }}')) IN (
-    SELECT lower(BTRIM(CAST(u.username AS TEXT)))
-    FROM sbx_da.rls_acq_user u
-    WHERE BTRIM(CAST(u.is_all_filials AS TEXT)) IN ('1', 'true', 'True', 'Y', 'y')
-  )
-  OR CASE
+-- Доступ: готовая таблица sbx_da.rls_acq_access (логин + лист + филиал), собирается тетрадкой rls_acq_access_build.
+JOIN sbx_da.rls_acq_access AS acc
+  ON acc.sheet = 'clients'
+ AND acc.username_lc = lower(BTRIM('{{ current_username() }}'))
+ AND acc.filial_filter = CASE
       WHEN COALESCE(
              NULLIF(NULLIF(BTRIM(CAST(d.filial_rf AS TEXT)), ''), '<NULL>'),
              'Нет информации'
@@ -137,9 +117,15 @@ WHERE NULLIF(BTRIM(CAST(d.agr_id AS TEXT)), '') IS NOT NULL
              NULLIF(NULLIF(BTRIM(CAST(d.filial_rf AS TEXT)), ''), '<NULL>'),
              'Нет информации'
            )
-    END IN (
-    SELECT BTRIM(CAST(f.filial_filter AS TEXT))
-    FROM sbx_da.rls_acq_user_filial f
-    WHERE lower(BTRIM(CAST(f.username AS TEXT))) = lower(BTRIM('{{ current_username() }}'))
+    END
+WHERE NULLIF(BTRIM(CAST(d.agr_id AS TEXT)), '') IS NOT NULL
+  AND NULLIF(SUBSTRING(BTRIM(CAST(d.report_month AS TEXT)) FROM 1 FOR 7), '') IS NOT NULL
+{% if anchor %}
+  AND NULLIF(SUBSTRING(BTRIM(CAST(d.report_month AS TEXT)) FROM 1 FOR 7), '') >= '{{ period_from }}'
+  AND NULLIF(SUBSTRING(BTRIM(CAST(d.report_month AS TEXT)) FROM 1 FOR 7), '') <= '{{ period_to }}'
+{% else %}
+  AND NULLIF(SUBSTRING(BTRIM(CAST(d.report_month AS TEXT)) FROM 1 FOR 7), '') = (
+    SELECT MAX(NULLIF(SUBSTRING(BTRIM(CAST(report_month AS TEXT)) FROM 1 FOR 7), ''))
+    FROM sbx_da.tmp_shestopalov_acq_fin_version_test
   )
-)
+{% endif %}
