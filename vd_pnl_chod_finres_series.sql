@@ -1,5 +1,6 @@
 -- Virtual dataset: vd_pnl_chod_finres_series
--- График «ЧОД ТЭ + Фин.рез.» на вкладке P&L (TEST)
+-- График «ЧОД ТЭ + Фин.рез.» на вкладке P&L.
+-- Роль как у vd_acq_rls_pnl: лист pnl + срез филиала. Баннера нет.
 --
 -- Окно строк всегда YYYY-01 … якорь (иначе на оси один столбец).
 -- period_mode НЕ режет окно month/ytd; в режиме quarter наружу только месяцы квартала якоря.
@@ -39,6 +40,15 @@ WITH raw AS (
              'Нет информации'
            ) IN ('РФ', 'Нет информации')
       THEN 'ЦРМБ'
+      WHEN COALESCE(
+             NULLIF(NULLIF(BTRIM(CAST(d.filial_rf AS TEXT)), ''), '<NULL>'),
+             'Нет информации'
+           ) ILIKE '%санкт-петербург%'
+        OR COALESCE(
+             NULLIF(NULLIF(BTRIM(CAST(d.filial_rf AS TEXT)), ''), '<NULL>'),
+             'Нет информации'
+           ) ILIKE '%санкт петербург%'
+      THEN 'Санкт-Петербургский РФ'
       ELSE COALESCE(
              NULLIF(NULLIF(BTRIM(CAST(d.filial_rf AS TEXT)), ''), '<NULL>'),
              'Нет информации'
@@ -46,7 +56,7 @@ WITH raw AS (
     END AS filial_filter,
     COALESCE(CAST(NULLIF(BTRIM(CAST(d.chod AS TEXT)), '') AS NUMERIC), 0) AS chod_num,
     COALESCE(CAST(NULLIF(BTRIM(CAST(d.fin_result AS TEXT)), '') AS NUMERIC), 0) AS fin_num
-  FROM sbx_da.tmp_shestopalov_acq_datamart_final_script_2 AS d
+  FROM sbx_da.tmp_shestopalov_acq_fin_version_test AS d
   WHERE NULLIF(BTRIM(CAST(d.agr_id AS TEXT)), '') IS NOT NULL
     AND NULLIF(SUBSTRING(BTRIM(CAST(d.report_month AS TEXT)) FROM 1 FOR 7), '') IS NOT NULL
 {% if anchor %}
@@ -55,9 +65,47 @@ WITH raw AS (
 {% else %}
     AND NULLIF(SUBSTRING(BTRIM(CAST(d.report_month AS TEXT)) FROM 1 FOR 7), '') = (
       SELECT MAX(NULLIF(SUBSTRING(BTRIM(CAST(report_month AS TEXT)) FROM 1 FOR 7), ''))
-      FROM sbx_da.tmp_shestopalov_acq_datamart_final_script_2
+      FROM sbx_da.tmp_shestopalov_acq_fin_version_test
     )
 {% endif %}
+    AND lower(BTRIM('{{ current_username() }}')) IN (
+  SELECT lower(BTRIM(CAST(u.username AS TEXT)))
+  FROM sbx_da.rls_acq_user u
+  JOIN sbx_da.rls_acq_role_sheet s
+    ON BTRIM(CAST(s.role AS TEXT)) = BTRIM(CAST(u.role AS TEXT))
+  WHERE BTRIM(CAST(s.pnl AS TEXT)) IN ('1', 'true', 'True', 'Y', 'y')
+    )
+    AND (
+      lower(BTRIM('{{ current_username() }}')) IN (
+    SELECT lower(BTRIM(CAST(u.username AS TEXT)))
+    FROM sbx_da.rls_acq_user u
+    WHERE BTRIM(CAST(u.is_all_filials AS TEXT)) IN ('1', 'true', 'True', 'Y', 'y')
+      )
+      OR CASE
+            WHEN COALESCE(
+                   NULLIF(NULLIF(BTRIM(CAST(d.filial_rf AS TEXT)), ''), '<NULL>'),
+                   'Нет информации'
+                 ) IN ('РФ', 'Нет информации')
+            THEN 'ЦРМБ'
+            WHEN COALESCE(
+                   NULLIF(NULLIF(BTRIM(CAST(d.filial_rf AS TEXT)), ''), '<NULL>'),
+                   'Нет информации'
+                 ) ILIKE '%санкт-петербург%'
+              OR COALESCE(
+                   NULLIF(NULLIF(BTRIM(CAST(d.filial_rf AS TEXT)), ''), '<NULL>'),
+                   'Нет информации'
+                 ) ILIKE '%санкт петербург%'
+            THEN 'Санкт-Петербургский РФ'
+            ELSE COALESCE(
+                   NULLIF(NULLIF(BTRIM(CAST(d.filial_rf AS TEXT)), ''), '<NULL>'),
+                   'Нет информации'
+                 )
+          END IN (
+    SELECT BTRIM(CAST(f.filial_filter AS TEXT))
+    FROM sbx_da.rls_acq_user_filial f
+    WHERE lower(BTRIM(CAST(f.username AS TEXT))) = lower(BTRIM('{{ current_username() }}'))
+      )
+    )
 ),
 by_agr_month AS (
   SELECT

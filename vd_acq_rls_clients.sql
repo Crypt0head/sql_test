@@ -105,26 +105,20 @@ WHERE NULLIF(BTRIM(CAST(d.agr_id AS TEXT)), '') IS NOT NULL
     FROM sbx_da.tmp_shestopalov_acq_fin_version_test
   )
 {% endif %}
-  AND EXISTS (
-  SELECT 1
+  AND lower(BTRIM('{{ current_username() }}')) IN (
+  SELECT lower(BTRIM(CAST(u.username AS TEXT)))
   FROM sbx_da.rls_acq_user u
   JOIN sbx_da.rls_acq_role_sheet s
     ON BTRIM(CAST(s.role AS TEXT)) = BTRIM(CAST(u.role AS TEXT))
-  WHERE lower(BTRIM(CAST(u.username AS TEXT))) = lower(BTRIM('{{ current_username() }}'))
-    AND BTRIM(CAST(s.clients AS TEXT)) IN ('1', 'true', 'True', 'Y', 'y')
+  WHERE BTRIM(CAST(s.clients AS TEXT)) IN ('1', 'true', 'True', 'Y', 'y')
 )
   AND (
-  EXISTS (
-    SELECT 1
+  lower(BTRIM('{{ current_username() }}')) IN (
+    SELECT lower(BTRIM(CAST(u.username AS TEXT)))
     FROM sbx_da.rls_acq_user u
-    WHERE lower(BTRIM(CAST(u.username AS TEXT))) = lower(BTRIM('{{ current_username() }}'))
-      AND BTRIM(CAST(u.is_all_filials AS TEXT)) IN ('1', 'true', 'True', 'Y', 'y')
+    WHERE BTRIM(CAST(u.is_all_filials AS TEXT)) IN ('1', 'true', 'True', 'Y', 'y')
   )
-  OR EXISTS (
-    SELECT 1
-    FROM sbx_da.rls_acq_user_filial f
-    WHERE lower(BTRIM(CAST(f.username AS TEXT))) = lower(BTRIM('{{ current_username() }}'))
-      AND BTRIM(CAST(f.filial_filter AS TEXT)) = CASE
+  OR CASE
       WHEN COALESCE(
              NULLIF(NULLIF(BTRIM(CAST(d.filial_rf AS TEXT)), ''), '<NULL>'),
              'Нет информации'
@@ -143,6 +137,9 @@ WHERE NULLIF(BTRIM(CAST(d.agr_id AS TEXT)), '') IS NOT NULL
              NULLIF(NULLIF(BTRIM(CAST(d.filial_rf AS TEXT)), ''), '<NULL>'),
              'Нет информации'
            )
-    END
+    END IN (
+    SELECT BTRIM(CAST(f.filial_filter AS TEXT))
+    FROM sbx_da.rls_acq_user_filial f
+    WHERE lower(BTRIM(CAST(f.username AS TEXT))) = lower(BTRIM('{{ current_username() }}'))
   )
 )

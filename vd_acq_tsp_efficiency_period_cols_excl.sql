@@ -135,26 +135,23 @@ SELECT
     s.report_month AS quarter_from
     {% endif %}
 FROM src AS s
-WHERE EXISTS (
-  SELECT 1
+WHERE lower(BTRIM('{{ current_username() }}')) IN (
+  SELECT lower(BTRIM(CAST(u.username AS TEXT)))
   FROM sbx_da.rls_acq_user u
   JOIN sbx_da.rls_acq_role_sheet r
     ON BTRIM(CAST(r.role AS TEXT)) = BTRIM(CAST(u.role AS TEXT))
-  WHERE lower(BTRIM(CAST(u.username AS TEXT))) = lower(BTRIM('{{ current_username() }}'))
-    AND BTRIM(CAST(r.tsp_eff AS TEXT)) IN ('1', 'true', 'True', 'Y', 'y')
+  WHERE BTRIM(CAST(r.tsp_eff AS TEXT)) IN ('1', 'true', 'True', 'Y', 'y')
 )
   AND (
-  EXISTS (
-    SELECT 1
+  lower(BTRIM('{{ current_username() }}')) IN (
+    SELECT lower(BTRIM(CAST(u.username AS TEXT)))
     FROM sbx_da.rls_acq_user u
-    WHERE lower(BTRIM(CAST(u.username AS TEXT))) = lower(BTRIM('{{ current_username() }}'))
-      AND BTRIM(CAST(u.is_all_filials AS TEXT)) IN ('1', 'true', 'True', 'Y', 'y')
+    WHERE BTRIM(CAST(u.is_all_filials AS TEXT)) IN ('1', 'true', 'True', 'Y', 'y')
   )
-  OR EXISTS (
-    SELECT 1
+  OR s.filial_filter IN (
+    SELECT BTRIM(CAST(f.filial_filter AS TEXT))
     FROM sbx_da.rls_acq_user_filial f
     WHERE lower(BTRIM(CAST(f.username AS TEXT))) = lower(BTRIM('{{ current_username() }}'))
-      AND BTRIM(CAST(f.filial_filter AS TEXT)) = s.filial_filter
   )
 )
 GROUP BY s.filial_filter, s.report_month
